@@ -52,6 +52,12 @@ ON CONFLICT(VideoSourceId) DO UPDATE SET Name = excluded.Name, SourceType = excl
         return sources.AsReadOnly();
     }
 
+    public Task<bool> DeleteVideoSourceAsync(string videoSourceId, string changedBy, DateTimeOffset changedAt, CancellationToken cancellationToken = default)
+    {
+        Require(videoSourceId, nameof(videoSourceId));
+        return DeleteWithAuditAsync("VideoSources", "VideoSourceId", videoSourceId, $"video-source.{videoSourceId}.deleted", changedBy, changedAt, cancellationToken);
+    }
+
     public async Task SaveZoneAsync(DetectionZoneConfiguration zone, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(zone);
@@ -89,6 +95,9 @@ ON CONFLICT(ZoneId) DO UPDATE SET VideoSourceId = excluded.VideoSourceId, Name =
         return zones.AsReadOnly();
     }
 
+    public Task<bool> DeleteDetectionZoneAsync(Guid zoneId, string changedBy, DateTimeOffset changedAt, CancellationToken cancellationToken = default) =>
+        DeleteWithAuditAsync("DetectionZones", "ZoneId", zoneId.ToString("D"), $"detection-zone.{zoneId:D}.deleted", changedBy, changedAt, cancellationToken);
+
     public async Task SaveStrategyProfileAsync(StrategyProfile profile, DateTimeOffset updatedAt, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(profile);
@@ -122,6 +131,12 @@ ON CONFLICT(ViolationType) DO UPDATE SET StrategyType = excluded.StrategyType, C
             profiles.Add(profile);
         }
         return profiles.AsReadOnly();
+    }
+
+    public Task<bool> DeleteStrategyProfileAsync(string violationType, string changedBy, DateTimeOffset changedAt, CancellationToken cancellationToken = default)
+    {
+        Require(violationType, nameof(violationType));
+        return DeleteWithAuditAsync("StrategyProfiles", "ViolationType", violationType, $"strategy-profile.{violationType}.deleted", changedBy, changedAt, cancellationToken);
     }
 
     public async Task SaveModelAsync(ModelPackageConfiguration model, CancellationToken cancellationToken = default)
@@ -173,6 +188,9 @@ ON CONFLICT(PackageId) DO UPDATE SET Purpose = excluded.Purpose, Name = excluded
         return models.AsReadOnly();
     }
 
+    public Task<bool> DeleteModelAsync(Guid packageId, string changedBy, DateTimeOffset changedAt, CancellationToken cancellationToken = default) =>
+        DeleteWithAuditAsync("ModelPackages", "PackageId", packageId.ToString("D"), $"model-package.{packageId:D}.deleted", changedBy, changedAt, cancellationToken);
+
     public async Task RecordAuditAsync(string configurationKey, string? oldValue, string? newValue, string changedBy, DateTimeOffset changedAt, bool sensitive, CancellationToken cancellationToken = default)
     {
         Require(configurationKey, nameof(configurationKey));
@@ -207,6 +225,27 @@ ON CONFLICT(PackageId) DO UPDATE SET Purpose = excluded.Purpose, Name = excluded
         command.Parameters.AddWithValue("$by", changedBy);
         command.Parameters.AddWithValue("$changed", StoreTime(changedAt));
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<bool> DeleteWithAuditAsync(string table, string idColumn, string id, string auditKey, string changedBy, DateTimeOffset changedAt, CancellationToken cancellationToken)
+    {
+        Require(changedBy, nameof(changedBy));
+        await using var connection = await _database.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = $"DELETE FROM {table} WHERE {idColumn} = $id;";
+        command.Parameters.AddWithValue("$id", id);
+        var deleted = await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        if (deleted == 0)
+        {
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            return false;
+        }
+
+        await InsertAuditAsync(connection, transaction, auditKey, "present", "deleted", changedBy, changedAt, sensitive: false, cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return true;
     }
 
     private static void AddModelParameters(SqliteCommand command, ModelPackageConfiguration model)

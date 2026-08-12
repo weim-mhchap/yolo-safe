@@ -41,9 +41,28 @@ public sealed class AlarmRepositoryTests
         Assert.Equal("operator-7", updated.DispositionBy);
         Assert.Equal(DateTimeOffset.UnixEpoch.AddMinutes(1), updated.DisposedAt);
         var audit = Assert.Single(await new ConfigurationRepository(fixture.Database).GetAuditAsync());
-        Assert.Equal("alarm.disposition", audit.ConfigurationKey);
+        Assert.Equal($"alarm.{eventId:D}.disposition", audit.ConfigurationKey);
         Assert.Equal("Unhandled", audit.OldValue);
         Assert.Equal("FalsePositive", audit.NewValue);
+    }
+
+    [Fact]
+    public async Task SetDisposition_WritesAuditsThatRemainMappableToTheirEvents()
+    {
+        await using var fixture = await PersistenceTestDatabase.CreateAsync();
+        var repository = new AlarmRepository(fixture.Database);
+        await SeedSourceAsync(fixture);
+        var firstEventId = Guid.NewGuid();
+        var secondEventId = Guid.NewGuid();
+        await repository.InsertAsync(Event("Phone", AlarmDisposition.Unhandled, DateTimeOffset.UnixEpoch) with { EventId = firstEventId });
+        await repository.InsertAsync(Event("Helmet", AlarmDisposition.Unhandled, DateTimeOffset.UnixEpoch.AddMinutes(1)) with { EventId = secondEventId });
+
+        await repository.SetDispositionAsync(firstEventId, AlarmDisposition.Confirmed, "operator-1", DateTimeOffset.UnixEpoch.AddMinutes(2));
+        await repository.SetDispositionAsync(secondEventId, AlarmDisposition.FalsePositive, "operator-2", DateTimeOffset.UnixEpoch.AddMinutes(3));
+
+        var audits = await new ConfigurationRepository(fixture.Database).GetAuditAsync();
+        Assert.Contains(audits, audit => audit.ConfigurationKey == $"alarm.{firstEventId:D}.disposition" && audit.NewValue == "Confirmed" && audit.ChangedBy == "operator-1");
+        Assert.Contains(audits, audit => audit.ConfigurationKey == $"alarm.{secondEventId:D}.disposition" && audit.NewValue == "FalsePositive" && audit.ChangedBy == "operator-2");
     }
 
     private static AlarmEvent Event(string violationType, AlarmDisposition disposition, DateTimeOffset triggeredAt) => new(

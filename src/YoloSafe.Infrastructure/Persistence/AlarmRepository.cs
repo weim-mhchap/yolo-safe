@@ -96,7 +96,7 @@ VALUES ($id, $source, $track, $type, $first, $triggered, $ended, $maximum, $stra
         update.Parameters.AddWithValue("$id", eventId.ToString("D"));
         await update.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 
-        await ConfigurationRepository.InsertAuditAsync(connection, transaction, "alarm.disposition", ((AlarmDisposition)Convert.ToInt32(oldValue, CultureInfo.InvariantCulture)).ToString(), disposition.ToString(), disposedBy, disposedAt, sensitive: false, cancellationToken).ConfigureAwait(false);
+        await ConfigurationRepository.InsertAuditAsync(connection, transaction, $"alarm.{eventId:D}.disposition", ((AlarmDisposition)Convert.ToInt32(oldValue, CultureInfo.InvariantCulture)).ToString(), disposition.ToString(), disposedBy, disposedAt, sensitive: false, cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
