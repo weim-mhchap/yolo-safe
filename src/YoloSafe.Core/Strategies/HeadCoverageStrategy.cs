@@ -31,10 +31,12 @@ public sealed class HeadCoverageStrategy : IBehaviorStrategy
         var helmets = context.Detections
             .Where(detection => ProximityStrategy.IsLabel(detection, "helmet") && detection.Confidence >= context.Profile.MinimumConfidence)
             .ToArray();
-        var associations = _associator.AssignHeadwear([context.Person], heads, helmets, context.Profile);
-        var headAssignments = associations.HeadAssignments;
+        var associations = _associator.AssignHeadwear(context.TrackedPeople, heads, helmets, context.Profile);
+        var headAssignments = associations.HeadAssignments
+            .Where(assignment => assignment.TrackId == context.Person.TrackId)
+            .ToArray();
 
-        if (headAssignments.Count != 1 || associations.AmbiguousDetections.Count > 0)
+        if (headAssignments.Length != 1 || associations.AmbiguousDetections.Count > 0)
         {
             return new BehaviorEvidence(EvidenceState.Unknown, 0, context.Profile.StrategyType, "No reliable head-coverage evidence is available.");
         }

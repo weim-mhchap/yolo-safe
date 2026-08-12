@@ -35,6 +35,20 @@ public sealed class ProximityStrategyTests
     }
 
     [Fact]
+    public void PhoneAmbiguousBetweenTwoTrackedPeople_ReturnsClear()
+    {
+        var firstPerson = Person(7, .20f, .10f, .30f, .80f);
+        var secondPerson = Person(11, .50f, .10f, .30f, .80f);
+
+        var evidence = _strategy.Evaluate(Context(
+            firstPerson,
+            [Detection("phone", .47f, .45f, .06f, .10f)],
+            trackedPeople: [firstPerson, secondPerson]));
+
+        Assert.Equal(EvidenceState.Clear, evidence.State);
+    }
+
+    [Fact]
     public void PersonOutsideDetectionZone_ReturnsClear()
     {
         var context = Context(
@@ -65,8 +79,9 @@ public sealed class ProximityStrategyTests
         TrackedPerson person,
         IReadOnlyList<Detection> detections,
         StrategyProfile? profile = null,
-        NormalizedPolygon? detectionZone = null) =>
-        new(person, detections, detectionZone ?? FullFrameZone, profile ?? StrategyProfile.PhoneDefaults(), DateTimeOffset.UnixEpoch);
+        NormalizedPolygon? detectionZone = null,
+        IReadOnlyList<TrackedPerson>? trackedPeople = null) =>
+        new(person, detections, detectionZone ?? FullFrameZone, profile ?? StrategyProfile.PhoneDefaults(), DateTimeOffset.UnixEpoch, trackedPeople ?? [person]);
 
     private static TrackedPerson Person(int trackId, float x, float y, float width, float height) =>
         new(trackId, Detection("person", x, y, width, height), DateTimeOffset.UnixEpoch);

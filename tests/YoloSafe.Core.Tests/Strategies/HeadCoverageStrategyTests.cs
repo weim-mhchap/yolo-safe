@@ -38,6 +38,21 @@ public sealed class HeadCoverageStrategyTests
     }
 
     [Fact]
+    public void HeadwearAmbiguousBetweenTwoTrackedPeople_ReturnsUnknown()
+    {
+        var firstPerson = Person(7);
+        var secondPerson = new TrackedPerson(11, Detection("person", .50f, .10f, .30f, .80f), DateTimeOffset.UnixEpoch);
+
+        var evidence = _strategy.Evaluate(Context(firstPerson, [
+            Detection("head", .30f, .15f, .20f, .16f),
+            Detection("head", .50f, .15f, .20f, .16f),
+            Detection("helmet", .47f, .15f, .06f, .16f)
+        ], trackedPeople: [firstPerson, secondPerson]));
+
+        Assert.Equal(EvidenceState.Unknown, evidence.State);
+    }
+
+    [Fact]
     public void ReliableHeadWithAssignedHelmet_ReturnsClear()
     {
         var evidence = _strategy.Evaluate(Context(Person(7), [
@@ -47,8 +62,11 @@ public sealed class HeadCoverageStrategyTests
         Assert.Equal(EvidenceState.Clear, evidence.State);
     }
 
-    private static BehaviorContext Context(TrackedPerson person, IReadOnlyList<Detection> detections) =>
-        new(person, detections, FullFrameZone, StrategyProfile.HelmetDefaults(), DateTimeOffset.UnixEpoch);
+    private static BehaviorContext Context(
+        TrackedPerson person,
+        IReadOnlyList<Detection> detections,
+        IReadOnlyList<TrackedPerson>? trackedPeople = null) =>
+        new(person, detections, FullFrameZone, StrategyProfile.HelmetDefaults(), DateTimeOffset.UnixEpoch, trackedPeople ?? [person]);
 
     private static TrackedPerson Person(int trackId) =>
         new(trackId, Detection("person", .20f, .10f, .30f, .80f), DateTimeOffset.UnixEpoch);

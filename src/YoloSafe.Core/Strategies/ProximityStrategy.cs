@@ -28,7 +28,8 @@ public sealed class ProximityStrategy : IBehaviorStrategy
         var phones = context.Detections
             .Where(detection => IsLabel(detection, "phone") && detection.Confidence >= context.Profile.MinimumConfidence)
             .ToArray();
-        var assignment = _associator.AssignPhones([context.Person], phones, context.Profile).Assignments
+        var assignment = _associator.AssignPhones(context.TrackedPeople, phones, context.Profile).Assignments
+            .Where(candidate => candidate.TrackId == context.Person.TrackId)
             .OrderByDescending(candidate => candidate.Detection.Confidence)
             .FirstOrDefault();
 
