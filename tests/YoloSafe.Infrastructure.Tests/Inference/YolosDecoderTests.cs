@@ -25,4 +25,20 @@ public sealed class YolosDecoderTests
         Assert.InRange(detection.Bounds.X, .29f, .31f);
         Assert.InRange(detection.Bounds.Y, .23f, .24f);
     }
+
+    [Fact]
+    public void Decode_BoxCrossingFrameEdge_ClipsWithoutThrowing()
+    {
+        var output = new float[]
+        {
+            .98f, .50f, .20f, .20f, 1f, .90f
+        };
+
+        var detection = Assert.Single(new YolosDecoder().Decode(
+            output, 1, 6, ["helmet"],
+            LetterboxMap.Create(640, 480, 1333, 800), .5f, .45f));
+
+        Assert.Equal("helmet", detection.Label);
+        Assert.InRange(detection.Bounds.Right, .9999f, 1f);
+    }
 }

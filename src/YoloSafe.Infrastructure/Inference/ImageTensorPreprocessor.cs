@@ -122,11 +122,18 @@ public readonly record struct LetterboxMap
     }
 
     private NormalizedRect FromSourcePixels(float left, float top, float right, float bottom) =>
-        new(
-            Math.Clamp(left / SourceWidth, 0, 1),
-            Math.Clamp(top / SourceHeight, 0, 1),
-            Math.Clamp((right - left) / SourceWidth, float.Epsilon, 1),
-            Math.Clamp((bottom - top) / SourceHeight, float.Epsilon, 1));
+        CreateClippedNormalizedRect(left, top, right, bottom);
+
+    private NormalizedRect CreateClippedNormalizedRect(float left, float top, float right, float bottom)
+    {
+        var normalizedLeft = Math.Clamp(left / SourceWidth, 0f, 1f);
+        var normalizedTop = Math.Clamp(top / SourceHeight, 0f, 1f);
+        var normalizedRight = Math.Clamp(right / SourceWidth, normalizedLeft, 1f);
+        var normalizedBottom = Math.Clamp(bottom / SourceHeight, normalizedTop, 1f);
+        var width = Math.Clamp(normalizedRight - normalizedLeft, float.Epsilon, 1f - normalizedLeft);
+        var height = Math.Clamp(normalizedBottom - normalizedTop, float.Epsilon, 1f - normalizedTop);
+        return new NormalizedRect(normalizedLeft, normalizedTop, width, height);
+    }
 }
 
 public sealed class PreprocessedImage : IDisposable

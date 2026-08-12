@@ -15,6 +15,7 @@ public sealed class AppConfiguration
     public bool AllowCpuFallback { get; set; } = true;
     public float ConfidenceThreshold { get; set; } = .5f;
     public float NmsThreshold { get; set; } = .45f;
+    public double OverlayFreshnessSeconds { get; set; } = 3;
     public string PhoneStrategyType { get; set; } = "Proximity";
     public double PhoneTriggerSeconds { get; set; } = 2;
     public string HelmetStrategyType { get; set; } = "HeadCoverage";

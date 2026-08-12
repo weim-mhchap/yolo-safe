@@ -165,7 +165,7 @@ public sealed class AppBootstrapper
             [new ProximityStrategy(), new HeadCoverageStrategy(), new DisabledStrategy()],
             alarmRepository, new SnapshotStore(dataRoot), alarmSink,
             new DetectionPipelineOptions("primary", polygon, [phoneProfile, helmetProfile], snapshots,
-                TimeSpan.FromSeconds(1)));
+                TimeSpan.FromSeconds(Math.Max(0, configuration.OverlayFreshnessSeconds))));
         return new PipelineFactoryResult(pipeline, health);
     }
 
