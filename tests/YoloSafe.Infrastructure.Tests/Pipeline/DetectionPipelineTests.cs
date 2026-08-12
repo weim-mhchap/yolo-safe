@@ -8,7 +8,9 @@ using YoloSafe.Core.Strategies;
 using YoloSafe.Infrastructure.Alerts;
 using YoloSafe.Infrastructure.Inference;
 using YoloSafe.Infrastructure.Pipeline;
+using YoloSafe.Infrastructure.Persistence;
 using YoloSafe.Infrastructure.Storage;
+using YoloSafe.Infrastructure.Tests.Persistence;
 using YoloSafe.Infrastructure.Video;
 
 namespace YoloSafe.Infrastructure.Tests.Pipeline;
@@ -163,6 +165,56 @@ public sealed class DetectionPipelineTests
         Assert.Equal(T0.AddSeconds(3), ended.EndedAt);
     }
 
+    [Theory]
+    [InlineData("Snapshot")]
+    [InlineData("Insert")]
+    public async Task DisconnectDuringStartedPersistence_ClosesSqliteAlarmAndClearsActiveMap(string blockedBoundary)
+    {
+        await using var database = await PersistenceTestDatabase.CreateAsync();
+        await new ConfigurationRepository(database.Database).SaveVideoSourceAsync(new VideoSourceConfiguration(
+            "line-1", "Line 1", "File", "test.mp4", null, true, "{}", T0));
+        var realRepository = new AlarmRepository(database.Database);
+        var boundary = new BlockingBoundary();
+        IAlarmRepository repository = blockedBoundary == "Insert"
+            ? new BlockingInsertRepository(realRepository, boundary)
+            : realRepository;
+        ISnapshotStore snapshots = blockedBoundary == "Snapshot"
+            ? new BlockingSnapshotStore(boundary)
+            : new FakeSnapshotStore();
+        var source = new FakeVideoSource();
+        var clock = new FakeClock(T0);
+        await using var pipeline = CreatePipeline(
+            source,
+            new FakeModel("PersonPhone", [], Person(), Phone()),
+            new FakeModel("SafetyHelmet", []),
+            repository,
+            snapshots,
+            new FakeAlarmSink(),
+            clock: clock);
+
+        await pipeline.StartAsync();
+        for (var second = 0; second < 2; second++)
+        {
+            await source.WriteAsync(Frame(second + 1, T0.AddSeconds(second)));
+            await WaitUntilAsync(() => pipeline.Metrics.ProcessedFrames >= second + 1);
+        }
+        await source.WriteAsync(Frame(3, T0.AddSeconds(2)));
+        await boundary.Entered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+        clock.UtcNow = T0.AddSeconds(3);
+        source.Disconnect();
+        boundary.Release();
+
+        await WaitUntilAsync(async () =>
+        {
+            var events = await realRepository.SearchAsync(new AlarmFilter(), 1, 10);
+            return events.Count == 1 && events[0].EndedAt is not null;
+        });
+        var persisted = Assert.Single(await realRepository.SearchAsync(new AlarmFilter(), 1, 10));
+        Assert.Equal(T0.AddSeconds(3), persisted.EndedAt);
+        Assert.Equal(0, GetActiveAlarmCount(pipeline));
+    }
+
     [Fact]
     public async Task StaleInferenceResult_DoesNotPublishOverlayButUpdatesMetrics()
     {
@@ -237,9 +289,9 @@ public sealed class DetectionPipelineTests
         FakeVideoSource source,
         FakeModel phone,
         FakeModel helmet,
-        FakeAlarmRepository repository,
-        FakeSnapshotStore snapshots,
-        FakeAlarmSink sound,
+        IAlarmRepository repository,
+        ISnapshotStore snapshots,
+        IAlarmSink sound,
         IObjectTracker? tracker = null,
         IBehaviorStrategy? phoneStrategy = null,
         IClock? clock = null,
@@ -290,6 +342,22 @@ public sealed class DetectionPipelineTests
         {
             await Task.Delay(10, timeout.Token);
         }
+    }
+
+    private static async Task WaitUntilAsync(Func<Task<bool>> condition)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        while (!await condition())
+        {
+            await Task.Delay(10, timeout.Token);
+        }
+    }
+
+    private static int GetActiveAlarmCount(DetectionPipeline pipeline)
+    {
+        var field = typeof(DetectionPipeline).GetField("_activeEvents", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("Active-alarm map was not found.");
+        return ((System.Collections.IDictionary)field.GetValue(pipeline)!).Count;
     }
 
     private sealed class FakeVideoSource : IVideoSource
@@ -396,6 +464,54 @@ public sealed class DetectionPipelineTests
         {
             Published.Add(alarm);
             return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class BlockingBoundary
+    {
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task WaitAsync(CancellationToken cancellationToken)
+        {
+            Entered.TrySetResult();
+            return _release.Task.WaitAsync(cancellationToken);
+        }
+
+        public void Release() => _release.TrySetResult();
+    }
+
+    private sealed class BlockingInsertRepository(IAlarmRepository inner, BlockingBoundary boundary) : IAlarmRepository
+    {
+        public async Task InsertAsync(AlarmEvent alarmEvent, CancellationToken cancellationToken = default)
+        {
+            await boundary.WaitAsync(cancellationToken);
+            await inner.InsertAsync(alarmEvent, cancellationToken);
+        }
+
+        public Task UpdateEndAsync(Guid eventId, DateTimeOffset endedAt, float maximumConfidence, CancellationToken cancellationToken = default) =>
+            inner.UpdateEndAsync(eventId, endedAt, maximumConfidence, cancellationToken);
+
+        public Task<IReadOnlyList<AlarmEvent>> SearchAsync(AlarmFilter filter, int page, int pageSize, CancellationToken cancellationToken = default) =>
+            inner.SearchAsync(filter, page, pageSize, cancellationToken);
+
+        public Task<int> CountAsync(AlarmFilter filter, CancellationToken cancellationToken = default) => inner.CountAsync(filter, cancellationToken);
+
+        public Task SetDispositionAsync(Guid eventId, AlarmDisposition disposition, string disposedBy, DateTimeOffset disposedAt, CancellationToken cancellationToken = default) =>
+            inner.SetDispositionAsync(eventId, disposition, disposedBy, disposedAt, cancellationToken);
+    }
+
+    private sealed class BlockingSnapshotStore(BlockingBoundary boundary) : ISnapshotStore
+    {
+        public async ValueTask<SnapshotSaveResult> SaveAsync(
+            VideoFrame frame,
+            Guid eventId,
+            DateTimeOffset triggeredAt,
+            CancellationToken cancellationToken = default)
+        {
+            await boundary.WaitAsync(cancellationToken);
+            return SnapshotSaveResult.Success($"Snapshots/{eventId:D}.jpg");
         }
     }
 

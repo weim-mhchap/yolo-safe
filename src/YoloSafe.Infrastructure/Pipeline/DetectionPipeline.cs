@@ -79,6 +79,7 @@ public sealed class DetectionPipeline : IAsyncDisposable
     private readonly IClock _clock;
     private readonly object _lifecycleGate = new();
     private readonly object _stateGate = new();
+    private readonly SemaphoreSlim _alarmLifecycleGate = new(1, 1);
     private readonly Dictionary<AlarmKey, ActiveAlarmEntry> _activeEvents = [];
     private int[] _lastTrackIds = [];
     private CancellationTokenSource? _runCancellation;
@@ -353,6 +354,23 @@ public sealed class DetectionPipeline : IAsyncDisposable
         VideoFrame frame,
         CancellationToken cancellationToken)
     {
+        await _alarmLifecycleGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await ApplyTransitionCoreAsync(transition, profile, frame, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _alarmLifecycleGate.Release();
+        }
+    }
+
+    private async Task ApplyTransitionCoreAsync(
+        AlarmTransition transition,
+        StrategyProfile profile,
+        VideoFrame frame,
+        CancellationToken cancellationToken)
+    {
         var key = new AlarmKey(transition.TrackId, transition.ViolationType);
         if (transition.Kind == AlarmTransitionKind.Ended)
         {
@@ -492,29 +510,37 @@ public sealed class DetectionPipeline : IAsyncDisposable
         CancellationToken cancellationToken)
     {
         if (trackIds.Count == 0) return;
-        List<ActiveAlarmEntry> active;
-        var expired = trackIds.ToHashSet();
-        lock (_stateGate)
+        await _alarmLifecycleGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            var keys = _activeEvents.Keys.Where(key => expired.Contains(key.TrackId)).ToArray();
-            active = keys.Select(key => _activeEvents[key]).ToList();
-            foreach (var key in keys) _activeEvents.Remove(key);
-        }
+            List<ActiveAlarmEntry> active;
+            var expired = trackIds.ToHashSet();
+            lock (_stateGate)
+            {
+                var keys = _activeEvents.Keys.Where(key => expired.Contains(key.TrackId)).ToArray();
+                active = keys.Select(key => _activeEvents[key]).ToList();
+                foreach (var key in keys) _activeEvents.Remove(key);
+            }
 
-        foreach (var entry in active)
+            foreach (var entry in active)
+            {
+                try
+                {
+                    await _alarmRepository.UpdateEndAsync(
+                        entry.EventId,
+                        endedAt,
+                        entry.MaximumConfidence,
+                        cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception exception)
+                {
+                    PublishHealth("Database", PipelineHealthState.Degraded, $"Alarm expiry update failed ({exception.GetType().Name}).");
+                }
+            }
+        }
+        finally
         {
-            try
-            {
-                await _alarmRepository.UpdateEndAsync(
-                    entry.EventId,
-                    endedAt,
-                    entry.MaximumConfidence,
-                    cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception exception)
-            {
-                PublishHealth("Database", PipelineHealthState.Degraded, $"Alarm expiry update failed ({exception.GetType().Name}).");
-            }
+            _alarmLifecycleGate.Release();
         }
     }
 
@@ -545,6 +571,7 @@ public sealed class DetectionPipeline : IAsyncDisposable
         else if (_phoneModel is IDisposable phone) phone.Dispose();
         if (_helmetModel is IAsyncDisposable asyncHelmet) await asyncHelmet.DisposeAsync().ConfigureAwait(false);
         else if (_helmetModel is IDisposable helmet) helmet.Dispose();
+        _alarmLifecycleGate.Dispose();
         _runCancellation?.Dispose();
     }
 
