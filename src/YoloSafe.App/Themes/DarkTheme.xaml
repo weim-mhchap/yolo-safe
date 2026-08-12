@@ -170,87 +170,9 @@
         <Setter Property="FontFamily" Value="Microsoft YaHei UI" />
         <Setter Property="FontSize" Value="14" />
         <Setter Property="MaxDropDownHeight" Value="320" />
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="ComboBox">
-                    <Grid>
-                        <Border
-                            x:Name="ComboBoxFrame"
-                            Background="{TemplateBinding Background}"
-                            BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="7" />
-                        <ContentPresenter
-                            Margin="12,0,38,0"
-                            HorizontalAlignment="Left"
-                            VerticalAlignment="Center"
-                            Content="{TemplateBinding SelectionBoxItem}"
-                            IsHitTestVisible="False" />
-                        <Path
-                            Width="10"
-                            Height="6"
-                            Margin="0,0,14,0"
-                            HorizontalAlignment="Right"
-                            VerticalAlignment="Center"
-                            Data="M 0,0 L 5,5 L 10,0"
-                            IsHitTestVisible="False"
-                            Stroke="#AEB7CB"
-                            StrokeEndLineCap="Round"
-                            StrokeStartLineCap="Round"
-                            StrokeThickness="1.5" />
-                        <ToggleButton
-                            x:Name="DropDownToggle"
-                            Background="Transparent"
-                            BorderThickness="0"
-                            ClickMode="Press"
-                            Focusable="False"
-                            IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource AncestorType={x:Type ComboBox}}}">
-                            <ToggleButton.Template>
-                                <ControlTemplate TargetType="ToggleButton">
-                                    <Border Background="Transparent" />
-                                </ControlTemplate>
-                            </ToggleButton.Template>
-                        </ToggleButton>
-                        <Popup
-                            x:Name="PART_Popup"
-                            Width="{TemplateBinding ActualWidth}"
-                            AllowsTransparency="True"
-                            Focusable="False"
-                            IsOpen="{TemplateBinding IsDropDownOpen}"
-                            Placement="Bottom"
-                            PopupAnimation="Fade">
-                            <Border
-                                Margin="0,3,0,0"
-                                Padding="4"
-                                Background="{StaticResource ElevatedBackground}"
-                                BorderBrush="#46506A"
-                                BorderThickness="1"
-                                CornerRadius="4">
-                                <ScrollViewer
-                                    MaxHeight="{TemplateBinding MaxDropDownHeight}"
-                                    CanContentScroll="True"
-                                    HorizontalScrollBarVisibility="Disabled"
-                                    VerticalScrollBarVisibility="Auto">
-                                    <ItemsPresenter />
-                                </ScrollViewer>
-                            </Border>
-                        </Popup>
-                    </Grid>
-                    <ControlTemplate.Triggers>
-                        <Trigger SourceName="DropDownToggle" Property="IsMouseOver" Value="True">
-                            <Setter TargetName="ComboBoxFrame" Property="Background" Value="#2A3143" />
-                            <Setter TargetName="ComboBoxFrame" Property="BorderBrush" Value="#56627F" />
-                        </Trigger>
-                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                            <Setter TargetName="ComboBoxFrame" Property="BorderBrush" Value="{StaticResource PrimaryBlue}" />
-                        </Trigger>
-                        <Trigger Property="IsEnabled" Value="False">
-                            <Setter Property="Opacity" Value="0.45" />
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
+        <!-- Keep the platform ComboBox template so mouse, keyboard and UI Automation
+             all share WPF's proven popup behavior. The visual properties above and
+             the ComboBoxItem style retain the dark industrial appearance. -->
     </Style>
 
     <Style x:Key="Panel" TargetType="Border">
