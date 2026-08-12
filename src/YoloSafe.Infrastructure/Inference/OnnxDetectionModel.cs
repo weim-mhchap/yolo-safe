@@ -69,6 +69,7 @@ public sealed class OnnxDetectionModel : IDetectionModel<RgbImageFrame>, IDispos
                 [_descriptor.Manifest.Input.Name] = input
             };
             using var runOptions = new RunOptions();
+            using var cancellationRegistration = cancellationToken.Register(() => runOptions.Terminate = true);
             using var outputs = _session.Run(runOptions, inputs, [_descriptor.Manifest.Output.Name]);
             cancellationToken.ThrowIfCancellationRequested();
 
@@ -103,6 +104,10 @@ public sealed class OnnxDetectionModel : IDetectionModel<RgbImageFrame>, IDispos
         catch (OperationCanceledException)
         {
             throw;
+        }
+        catch (Exception) when (cancellationToken.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(cancellationToken);
         }
         catch (Exception exception)
         {

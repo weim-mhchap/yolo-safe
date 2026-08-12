@@ -55,6 +55,37 @@ public sealed class LiveMonitorViewModelTests
         Assert.Equal(new byte[] { 7, 8, 9 }, pixels);
     }
 
+    [Fact]
+    public async Task DisconnectCommand_YieldsWhilePotentiallyBlockingNativeStopRuns()
+    {
+        var controller = new FakePipelineController();
+        var viewModel = new LiveMonitorViewModel(controller, new RecordingDispatcher(), true, "模型已就绪");
+
+        var connect = viewModel.ConnectCommand.ExecuteAsync(null);
+        await controller.StartEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        controller.ReleaseStart.SetResult();
+        await connect;
+
+        var invocation = Task.Factory.StartNew(
+            () => viewModel.DisconnectCommand.ExecuteAsync(null),
+            CancellationToken.None,
+            TaskCreationOptions.DenyChildAttach,
+            TaskScheduler.Default);
+        await controller.StopEntered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        Task commandTask;
+        try
+        {
+            commandTask = await invocation.WaitAsync(TimeSpan.FromMilliseconds(250));
+        }
+        finally
+        {
+            controller.ReleaseStop.Set();
+        }
+        await commandTask;
+
+        Assert.Equal("已断开", viewModel.VideoStatus);
+    }
+
     private sealed class RecordingDispatcher : IUiDispatcher
     {
         public int InvocationCount { get; private set; }
@@ -78,13 +109,20 @@ public sealed class LiveMonitorViewModelTests
         public int StartCalls { get; private set; }
         public TaskCompletionSource StartEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource ReleaseStart { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource StopEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public ManualResetEventSlim ReleaseStop { get; } = new(false);
         public async Task StartAsync(CancellationToken cancellationToken = default)
         {
             StartCalls++;
             StartEntered.TrySetResult();
             await ReleaseStart.Task.WaitAsync(cancellationToken);
         }
-        public Task StopAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task StopAsync(CancellationToken cancellationToken = default)
+        {
+            StopEntered.TrySetResult();
+            ReleaseStop.Wait(cancellationToken); // Represents a native OpenCV/ONNX cleanup call that cannot yield.
+            return Task.CompletedTask;
+        }
         public void RaiseHealth(RuntimeHealth health) => HealthChanged?.Invoke(health);
         public void RaisePreview(PreviewData preview) => PreviewAvailable?.Invoke(preview);
     }

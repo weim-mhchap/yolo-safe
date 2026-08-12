@@ -192,11 +192,13 @@ public sealed class DetectionPipeline : IAsyncDisposable
         }
 
         _videoSource.StatusChanged -= OnVideoStatusChanged;
+        // Request inference cancellation before releasing a potentially blocking native
+        // capture so both shutdown paths can make progress at the same time.
+        runCancellation?.Cancel();
         await _videoSource.StopAsync(cancellationToken).ConfigureAwait(false);
         if (pump is not null) await IgnoreRunCancellationAsync(pump, runCancellation).ConfigureAwait(false);
 
         _frameBuffer.Complete();
-        runCancellation?.Cancel();
         if (worker is not null) await IgnoreRunCancellationAsync(worker, runCancellation).ConfigureAwait(false);
         await statusCloseTask.WaitAsync(cancellationToken).ConfigureAwait(false);
 

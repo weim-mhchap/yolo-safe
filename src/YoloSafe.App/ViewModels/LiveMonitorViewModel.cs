@@ -85,8 +85,16 @@ public partial class LiveMonitorViewModel : ObservableObject
     private async Task DisconnectAsync(CancellationToken cancellationToken)
     {
         IsBusy = true;
+        VideoStatus = "正在断开…";
         RefreshCommands();
-        try { await _controller.StopAsync(cancellationToken); }
+        try
+        {
+            // OpenCV capture release and ONNX session disposal can block synchronously before
+            // their Task is returned. Keep that native cleanup away from the WPF dispatcher.
+            await Task.Run(
+                () => _controller.StopAsync(cancellationToken),
+                CancellationToken.None);
+        }
         finally
         {
             IsConnected = false;
