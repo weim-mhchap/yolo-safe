@@ -1,5 +1,6 @@
 using YoloSafe.App.Services;
 using YoloSafe.App.ViewModels;
+using YoloSafe.App.Models;
 using YoloSafe.Core.Abstractions;
 using YoloSafe.Core.Models;
 
@@ -7,6 +8,18 @@ namespace YoloSafe.App.Tests.ViewModels;
 
 public sealed class AlarmHistoryViewModelTests
 {
+    [Fact]
+    public void AlarmPresentation_ConvertsStoredUtcTimeToComputerLocalTime()
+    {
+        var utc = new DateTimeOffset(2026, 8, 12, 6, 30, 0, TimeSpan.Zero);
+        var china = TimeZoneInfo.CreateCustomTimeZone("UTC+08", TimeSpan.FromHours(8), "UTC+08", "UTC+08");
+        var alarmEvent = CreateAlarm(1) with { TriggeredAt = utc };
+
+        Assert.Equal(
+            new DateTimeOffset(2026, 8, 12, 14, 30, 0, TimeSpan.FromHours(8)),
+            AlarmDisplayTime.ToLocal(utc, china));
+    }
+
     [Fact]
     public async Task FiltersAndPagingUseOneSnapshot_AndDispositionRefreshesCurrentPage()
     {

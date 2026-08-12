@@ -3,6 +3,12 @@ using YoloSafe.Core.Models;
 
 namespace YoloSafe.App.Models;
 
+public static class AlarmDisplayTime
+{
+    public static DateTimeOffset ToLocal(DateTimeOffset value, TimeZoneInfo? timeZone = null) =>
+        TimeZoneInfo.ConvertTime(value, timeZone ?? TimeZoneInfo.Local);
+}
+
 public sealed record ZonePoint(double X, double Y);
 
 public sealed record FixedModelStatus(
@@ -20,11 +26,13 @@ public sealed record FixedModelStatus(
 public sealed record AlarmCard(
     Guid EventId,
     string ViolationType,
-    DateTimeOffset TriggeredAt,
+    DateTimeOffset StoredTriggeredAt,
     float Confidence,
     string? SnapshotPath,
     string EvidenceStatus)
 {
+    public DateTimeOffset TriggeredAt => AlarmDisplayTime.ToLocal(StoredTriggeredAt);
+
     public string ViolationText => ViolationType.Equals("Phone", StringComparison.OrdinalIgnoreCase)
         ? "疑似使用手机"
         : "疑似未戴安全帽";
@@ -40,7 +48,7 @@ public sealed record AlarmHistoryRow(AlarmEvent Event, string dataRoot)
     public Guid EventId => Event.EventId;
     public string VideoSourceId => Event.VideoSourceId;
     public string ViolationType => Event.ViolationType;
-    public DateTimeOffset TriggeredAt => Event.TriggeredAt;
+    public DateTimeOffset TriggeredAt => AlarmDisplayTime.ToLocal(Event.TriggeredAt);
     public float Confidence => Event.MaximumConfidence;
     public AlarmDisposition Disposition => Event.Disposition;
     public string DispositionText => Disposition switch
