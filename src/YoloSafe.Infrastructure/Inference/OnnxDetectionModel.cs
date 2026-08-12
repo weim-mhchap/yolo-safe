@@ -15,6 +15,7 @@ public sealed class OnnxDetectionModel : IDetectionModel<RgbImageFrame>, IDispos
     private readonly InferenceSession? _session;
     private readonly ImageTensorPreprocessor _preprocessor;
     private readonly YoloXDecoder _decoder;
+    private readonly YolosDecoder _yolosDecoder = new();
     private InferenceHealth _health;
     private bool _disposed;
 
@@ -80,15 +81,14 @@ public sealed class OnnxDetectionModel : IDetectionModel<RgbImageFrame>, IDispos
 
             var rows = checked((int)dimensions[1]);
             var columns = checked((int)dimensions[2]);
-            var detections = _decoder.Decode(
-                output.GetTensorDataAsSpan<float>(),
-                rows,
-                columns,
-                _descriptor.Labels,
-                image.Map,
-                _options.ConfidenceThreshold,
-                _options.NonMaximumSuppressionThreshold,
-                _descriptor.Manifest.Output.Strides);
+            var detections = string.Equals(_descriptor.Manifest.Decoder, "YOLOS", StringComparison.OrdinalIgnoreCase)
+                ? _yolosDecoder.Decode(
+                    output.GetTensorDataAsSpan<float>(), rows, columns, _descriptor.Labels, image.Map,
+                    _options.ConfidenceThreshold, _options.NonMaximumSuppressionThreshold)
+                : _decoder.Decode(
+                    output.GetTensorDataAsSpan<float>(), rows, columns, _descriptor.Labels, image.Map,
+                    _options.ConfidenceThreshold, _options.NonMaximumSuppressionThreshold,
+                    _descriptor.Manifest.Output.Strides);
             stopwatch.Stop();
             _health = _health with { IsAvailable = true, Latency = stopwatch.Elapsed };
             return ValueTask.FromResult(detections);

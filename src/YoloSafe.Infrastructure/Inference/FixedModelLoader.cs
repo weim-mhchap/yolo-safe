@@ -186,9 +186,10 @@ public sealed class FixedModelLoader
         {
             errors.Add(new("MANIFEST_SHA256_INVALID", "The manifest SHA-256 must contain 64 hexadecimal characters."));
         }
-        if (!string.Equals(manifest.Decoder, "YOLOX", StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(manifest.Decoder, "YOLOX", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(manifest.Decoder, "YOLOS", StringComparison.OrdinalIgnoreCase))
         {
-            errors.Add(new("DECODER_UNSUPPORTED", "Only the YOLOX decoder is supported by this MVP."));
+            errors.Add(new("DECODER_UNSUPPORTED", "Only YOLOX and YOLOS decoders are supported."));
         }
         if (manifest.Input is null || manifest.Input.Width <= 0 || manifest.Input.Height <= 0 ||
             string.IsNullOrWhiteSpace(manifest.Input.Name) ||
@@ -202,8 +203,9 @@ public sealed class FixedModelLoader
             errors.Add(new("MANIFEST_INPUT_INVALID", "The manifest input contract must define a finite NCHW RGB/BGR tensor contract."));
         }
         if (manifest.Output is null || string.IsNullOrWhiteSpace(manifest.Output.Name) ||
-            manifest.Output.Dimensions.Length == 0 || manifest.Output.Strides.Length == 0 ||
-            manifest.Output.Strides.Any(stride => stride <= 0))
+            manifest.Output.Dimensions.Length == 0 ||
+            (string.Equals(manifest.Decoder, "YOLOX", StringComparison.OrdinalIgnoreCase) &&
+             (manifest.Output.Strides.Length == 0 || manifest.Output.Strides.Any(stride => stride <= 0))))
         {
             errors.Add(new("MANIFEST_OUTPUT_INVALID", "The manifest output contract must define dimensions and positive YOLOX strides."));
         }

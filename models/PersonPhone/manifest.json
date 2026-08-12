@@ -1,0 +1,27 @@
+{
+  "purpose": "PersonPhone",
+  "name": "YOLOX-Nano COCO",
+  "version": "0.1.1rc0",
+  "modelFile": "model.onnx",
+  "labelsFile": "labels.txt",
+  "licenseFile": "LICENSE.txt",
+  "sha256": "c789161ed43c8269fcd4e67c67eeeb4e80c622da2eb296a20bc6007bd18a0b7d",
+  "decoder": "YOLOX",
+  "validationStatus": "Reviewed",
+  "source": "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_nano.onnx",
+  "input": {
+    "name": "images",
+    "width": 416,
+    "height": 416,
+    "layout": "NCHW",
+    "colorOrder": "BGR",
+    "scale": 1.0,
+    "mean": [0, 0, 0],
+    "std": [1, 1, 1]
+  },
+  "output": {
+    "name": "output",
+    "dimensions": [1, 3549, 85],
+    "strides": [8, 16, 32]
+  }
+}

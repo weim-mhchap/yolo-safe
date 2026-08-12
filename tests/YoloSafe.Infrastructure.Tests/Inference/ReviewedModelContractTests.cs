@@ -24,6 +24,27 @@ public sealed class ReviewedModelContractTests
         Assert.True(session.Health.IsAvailable, session.Health.Reason);
         Assert.NotNull(session.Session);
     }
+
+    [Theory]
+    [ReviewedModelData("PersonPhone")]
+    [ReviewedModelData("SafetyHelmet")]
+    [Trait("Category", "ModelContract")]
+    public async Task ReviewedLocalModel_RunsCpuInference(string purpose)
+    {
+        var load = await new FixedModelLoader().LoadAsync(ReviewedModelDataAttribute.FindModelRoot(), purpose);
+        Assert.True(load.IsValid, string.Join(Environment.NewLine, load.Errors.Select(error => $"{error.Code}: {error.Message}")));
+
+        using var model = new OnnxDetectionModel(load.Model!, new InferenceOptions
+        {
+            Device = InferenceDevice.Cpu,
+            ConfidenceThreshold = .99f
+        });
+        var pixels = new byte[320 * 240 * 3];
+        var detections = await model.DetectAsync(new RgbImageFrame(320, 240, pixels), CancellationToken.None);
+
+        Assert.NotNull(detections);
+        Assert.True(model.Health.IsAvailable, model.Health.Reason);
+    }
 }
 
 [AttributeUsage(AttributeTargets.Method, AllowMultiple = true)]

@@ -18,9 +18,9 @@ Models/
     `-- LICENSE.txt
 ```
 
-`model.onnx` files are intentionally ignored by Git. Do not commit model weights or production media.
+`model.onnx` files are intentionally ignored by Git. They are deployed locally and copied into the application output by `YoloSafe.App.csproj`; do not commit model weights or production media.
 
-Before creating an inference session, the application checks the fixed purpose, required manifest fields, lexical root containment, file existence, SHA-256, non-empty labels and license text, the supported `YOLOX` decoder, and actual ONNX Runtime input/output metadata. Validation errors are displayable startup health data; they disable detection without preventing video preview.
+Before creating an inference session, the application checks the fixed purpose, required manifest fields, lexical root containment, file existence, SHA-256, non-empty labels and license text, the supported `YOLOX` or `YOLOS` decoder, and actual ONNX Runtime input/output metadata. Validation errors are displayable startup health data; they disable detection without preventing video preview.
 
 Example `manifest.json` shape (replace every value with the reviewed model's real contract):
 

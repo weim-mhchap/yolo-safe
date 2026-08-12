@@ -23,10 +23,16 @@ public sealed record AppRuntime(MainViewModel MainViewModel, ApplicationLifecycl
 /// <summary>Composition root: config -> paths -> schema -> repositories -> fixed models -> services -> view models.</summary>
 public sealed class AppBootstrapper
 {
+    private readonly string _settingsPath;
+
+    public AppBootstrapper(string? settingsPath = null)
+    {
+        _settingsPath = Path.GetFullPath(settingsPath ?? Path.Combine(AppContext.BaseDirectory, "appsettings.json"));
+    }
+
     public async Task<AppRuntime> InitializeAsync(IUiDispatcher dispatcher, CancellationToken cancellationToken = default)
     {
-        var settingsPath = Path.Combine(AppContext.BaseDirectory, "appsettings.json");
-        var configurationStore = new AppConfigurationStore(settingsPath);
+        var configurationStore = new AppConfigurationStore(_settingsPath);
         var configuration = await configurationStore.LoadAsync(cancellationToken);
 
         var paths = new AppPaths(configuration.DatabasePath);

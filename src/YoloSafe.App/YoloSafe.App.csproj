@@ -17,5 +17,6 @@
   <ItemGroup>
     <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="NLog.config" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\Models\**\*" Link="Models\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
