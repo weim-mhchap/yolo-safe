@@ -27,7 +27,7 @@
 - 手机违规默认连续命中 2 秒后报警；未戴安全帽默认连续命中 1 秒后报警。
 - 同一人员、同一违规类型使用冷却时间去重。
 - 报警记录和截图默认保留 90 天，可配置并支持磁盘预警。
-- 只选用 MIT、Apache-2.0 等宽松许可证组件、训练数据和模型，不引入要求私有项目开源的 Ultralytics AGPL 代码或权重。
+- 模型、训练框架和应用依赖优先使用 MIT、BSD、Apache-2.0 等宽松许可证，不引入要求私有项目开源的 Ultralytics AGPL 代码或权重。视频解码允许使用 LGPL 2.1 的 FFmpeg 动态 DLL，前提是发布包满足许可证、版权、源码获取方式与可替换性要求。
 - 开发电脑可下载、转换、训练和验证模型；生产发布包必须包含离线模型及其清单。
 
 ## 3. 非目标
@@ -56,7 +56,7 @@
 - SQLite 保存结构化配置和报警记录，截图保存在文件系统；
 - NLog 保存运行日志。
 
-视频实现优先采用 OpenCvSharp：RTSP/文件使用 FFmpeg 后端，USB 使用 Media Foundation 或 DirectShow 后端。具体原生二进制及编解码器许可证必须写入第三方清单并在离线发布前审计。
+视频实现优先采用 OpenCvSharp：RTSP/文件使用 FFmpeg 后端，USB 使用 Media Foundation 或 DirectShow 后端。FFmpeg 必须以可替换的动态 DLL 方式部署，不得把 LGPL 组件静态合并进应用二进制；具体原生二进制、编解码器配置、许可证、版权声明和源码获取方式必须写入第三方清单并在离线发布前审计。
 
 推理实现采用 ONNX Runtime。执行设备配置为 `Auto`、`Cuda` 或 `Cpu`，另有默认开启的 `AllowCpuFallback`：
 

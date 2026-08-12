@@ -11,7 +11,7 @@
 ## Global Constraints
 
 - Target `net9.0-windows`, x64, nullable enabled, implicit usings enabled; production machine is Windows and offline.
-- Use only permissively licensed runtime dependencies, datasets, and model packages; do not add Ultralytics code or weights.
+- Prefer permissively licensed runtime dependencies, datasets, and model packages; do not add Ultralytics code or weights. FFmpeg is the sole pre-approved LGPL 2.1 exception and must ship as replaceable dynamic DLLs with license, copyright, source-acquisition, and relinking/replacement notices.
 - Single video source in v1: RTSP, USB camera, or local file; preview and inference are independent.
 - Inference input is a capacity-one latest-frame slot; never accumulate an unbounded video backlog.
 - GPU modes are `Auto`, `Cuda`, and `Cpu`; `AllowCpuFallback` defaults to `true`, and every fallback is visible in the UI.
@@ -499,7 +499,7 @@ Run: `dotnet test .\tests\YoloSafe.Infrastructure.Tests\YoloSafe.Infrastructure.
 
 - [ ] **Step 3: Implement disposable frames and backend selection**
 
-RTSP/file use FFmpeg; USB attempts Media Foundation then DirectShow. `VideoFrame` owns its pixel buffer and has explicit disposal. The preview consumer receives a frozen/copy-safe representation; replacing the inference slot disposes the dropped frame.
+RTSP/file use the dynamically linked FFmpeg backend; USB attempts Media Foundation then DirectShow. `VideoFrame` owns its pixel buffer and has explicit disposal. The preview consumer receives a frozen/copy-safe representation; replacing the inference slot disposes the dropped frame. The publish step must prove FFmpeg remains a separately replaceable DLL rather than a static part of an application binary.
 
 - [ ] **Step 4: Implement source-specific recovery**
 
@@ -725,7 +725,7 @@ The script runs formatting verification, restore (unless `-Offline`), full tests
 
 - [ ] **Step 4: Document exact operator and deployment workflows**
 
-Include adding/testing RTSP/USB/file sources, drawing zones, importing/rolling back models, choosing Auto/CUDA/CPU, interpreting Candidate/Alarm/Unknown, disposing alarms, storage cleanup, offline installation, logs, backup, and known model limitations. Explicitly state that the baseline phone label is “疑似使用手机”.
+Include adding/testing RTSP/USB/file sources, drawing zones, importing/rolling back models, choosing Auto/CUDA/CPU, interpreting Candidate/Alarm/Unknown, disposing alarms, storage cleanup, offline installation, logs, backup, and known model limitations. Explicitly state that the baseline phone label is “疑似使用手机”. Document the LGPL FFmpeg DLL replacement path and the exact corresponding-source URL/version.
 
 - [ ] **Step 5: Run fresh verification and publish**
 
