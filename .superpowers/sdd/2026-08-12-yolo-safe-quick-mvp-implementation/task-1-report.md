@@ -56,7 +56,7 @@ dotnet test .\tests\YoloSafe.Infrastructure.Tests\YoloSafe.Infrastructure.Tests.
 Output:
 
 ```text
-Passed: 23, Failed: 0, Skipped: 2, Total: 25
+Passed: 24, Failed: 0, Skipped: 2, Total: 26
 ```
 
 The deterministic tests include a minimal ONNX graph generated as a test fixture. ONNX Runtime opens it for metadata inspection, and a separate constant-output graph executes through the real CPU session, pooled preprocessing, and YOLOX decoder.
@@ -73,7 +73,7 @@ Output:
 
 ```text
 YoloSafe.Core.Tests: passed 36, failed 0, skipped 0, total 36
-YoloSafe.Infrastructure.Tests: passed 35, failed 0, skipped 2, total 37
+YoloSafe.Infrastructure.Tests: passed 36, failed 0, skipped 2, total 38
 ```
 
 Release build:
@@ -111,3 +111,22 @@ The two tests were explicitly skipped because reviewed local files were absent f
 - CUDA creation and fallback behavior is covered deterministically by an injected provider configuration failure. Actual CUDA hardware was not available and is not claimed as tested.
 - The runtime currently supports one-input/one-output raw YOLOX contracts only. A deployment model with a different output layout must be exported accordingly or needs a future decoder implementation.
 - Task 2 must adapt its owned frame type to `RgbImageFrame`; this keeps OpenCV/native frame ownership out of Task 1.
+
+## Review correction: selected-package containment
+
+Review found that the original lexical check allowed a `PersonPhone` manifest to reference files under `../SafetyHelmet` because those files still remained below the configured model root. The fixed-directory contract requires every manifest-referenced file to remain inside the selected package directory.
+
+The focused regression test was written first and observed failing:
+
+```powershell
+dotnet test .\tests\YoloSafe.Infrastructure.Tests\YoloSafe.Infrastructure.Tests.csproj -c Release --filter "FullyQualifiedName~LoadAsync_ManifestReferencesAnotherPurposePackage_RejectsBeforeInspection"
+```
+
+RED output:
+
+```text
+Failed: 1, Passed: 0, Skipped: 0, Total: 1
+Expected PATH_OUTSIDE_PACKAGE_DIRECTORY, but validation continued to ONNX inspection.
+```
+
+`ResolveReferencedFile` now validates against `packageDirectory`; it retains `PATH_OUTSIDE_MODEL_ROOT` for paths escaping the entire root and returns `PATH_OUTSIDE_PACKAGE_DIRECTORY` for cross-purpose references. The same exact test then passed `1/1`. Fresh focused, full, and build results are the updated counts above: focused 24 passed / 2 optional-model skips, full Core 36 passed and Infrastructure 36 passed / 2 skips, build 0 warnings / 0 errors.

@@ -242,9 +242,12 @@ public sealed class FixedModelLoader
             return null;
         }
 
-        if (!IsContained(root, resolved))
+        if (!IsContained(packageDirectory, resolved))
         {
-            errors.Add(new("PATH_OUTSIDE_MODEL_ROOT", $"The path for '{displayName}' escapes the configured model root."));
+            var escapedRoot = !IsContained(root, resolved);
+            errors.Add(escapedRoot
+                ? new("PATH_OUTSIDE_MODEL_ROOT", $"The path for '{displayName}' escapes the configured model root.")
+                : new("PATH_OUTSIDE_PACKAGE_DIRECTORY", $"The path for '{displayName}' escapes the selected model package directory."));
             return null;
         }
         if (!File.Exists(resolved))

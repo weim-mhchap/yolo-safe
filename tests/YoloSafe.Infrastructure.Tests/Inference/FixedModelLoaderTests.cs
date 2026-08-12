@@ -45,6 +45,25 @@ public sealed class FixedModelLoaderTests
     }
 
     [Fact]
+    public async Task LoadAsync_ManifestReferencesAnotherPurposePackage_RejectsBeforeInspection()
+    {
+        using var fixture = new InferenceTestModel();
+        fixture.CreatePackage("SafetyHelmet");
+        fixture.CreatePackage(configure: manifest =>
+        {
+            manifest.ModelFile = "../SafetyHelmet/model.onnx";
+            manifest.LabelsFile = "../SafetyHelmet/labels.txt";
+            manifest.LicenseFile = "../SafetyHelmet/LICENSE.txt";
+        });
+
+        var inspector = new RecordingInspector();
+        var result = await new FixedModelLoader(inspector).LoadAsync(fixture.Root, "PersonPhone");
+
+        Assert.Contains(result.Errors, error => error.Code == "PATH_OUTSIDE_PACKAGE_DIRECTORY");
+        Assert.False(inspector.WasCalled);
+    }
+
+    [Fact]
     public async Task LoadAsync_ModelHashDiffersFromManifest_ReturnsShaMismatch()
     {
         using var fixture = new InferenceTestModel();
