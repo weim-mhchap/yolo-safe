@@ -1,27 +1,27 @@
 {
   "purpose": "SafetyHelmet",
-  "name": "YOLOS Tiny Safety Helmet",
-  "version": "7d92ebb1",
+  "name": "YOLO26n Construction Hazard Detection",
+  "version": "8d11e938",
   "modelFile": "model.onnx",
   "labelsFile": "labels.txt",
   "licenseFile": "LICENSE.txt",
-  "sha256": "af1e0feffd0fd2cdc8d0148cce9d524a4907b5fbb1da8df7773473811f8191bb",
-  "decoder": "YOLOS",
-  "validationStatus": "Reviewed",
-  "source": "https://huggingface.co/gghsgn/safety_helmet_detection/tree/7d92ebb1b27c8d489d4b4aef3d4fb3980d19d7d4",
+  "sha256": "7ca70d6e0fe0cb80dfa66854a0c5021ffd11b06b12f9691c8b196026a0b86c50",
+  "decoder": "YOLO26",
+  "validationStatus": "RuntimeValidated-LearningOnly",
+  "source": "https://huggingface.co/yihong1120/Construction-Hazard-Detection/blob/8d11e9388bdfb6fa73346668163284c9807c4da1/models/yolo26/onnx/yolo26n.onnx",
   "input": {
     "name": "images",
-    "width": 1333,
-    "height": 800,
+    "width": 640,
+    "height": 640,
     "layout": "NCHW",
     "colorOrder": "RGB",
     "scale": 0.0039215686,
-    "mean": [0.485, 0.456, 0.406],
-    "std": [0.229, 0.224, 0.225]
+    "mean": [0.0, 0.0, 0.0],
+    "std": [1.0, 1.0, 1.0]
   },
   "output": {
-    "name": "output",
-    "dimensions": [1, 100, 12],
+    "name": "output0",
+    "dimensions": [1, 300, 6],
     "strides": []
   }
 }

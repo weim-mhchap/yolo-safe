@@ -110,6 +110,24 @@ public sealed class FixedModelLoaderTests
     }
 
     [Fact]
+    public async Task LoadAsync_Yolo26EndToEndContract_AcceptsSixColumnOutput()
+    {
+        using var fixture = new InferenceTestModel();
+        fixture.CreatePackage(configure: manifest =>
+        {
+            manifest.Decoder = "YOLO26";
+            manifest.OutputDimensions = [1, 300, 6];
+        });
+        var metadata = new OnnxModelMetadata(
+            new OnnxTensorMetadata("input", TensorElementType.Float, [1, 3, 2, 2]),
+            new OnnxTensorMetadata("output", TensorElementType.Float, [1, 300, 6]));
+
+        var result = await new FixedModelLoader(new RecordingInspector(metadata)).LoadAsync(fixture.Root, "PersonPhone");
+
+        Assert.True(result.IsValid);
+    }
+
+    [Fact]
     public async Task LoadAsync_RequiredManifestFieldIsBlank_ReturnsFieldError()
     {
         using var fixture = new InferenceTestModel();

@@ -1,7 +1,11 @@
 helmet
-helmet
+mask
 head
-helmet
-head
-head
-motorbike
+no-mask
+no-vest
+person
+cone
+vest
+machinery
+utility-pole
+vehicle

@@ -16,6 +16,7 @@ public sealed class OnnxDetectionModel : IDetectionModel<RgbImageFrame>, IDispos
     private readonly ImageTensorPreprocessor _preprocessor;
     private readonly YoloXDecoder _decoder;
     private readonly YolosDecoder _yolosDecoder = new();
+    private readonly Yolo26Decoder _yolo26Decoder = new();
     private InferenceHealth _health;
     private bool _disposed;
 
@@ -81,14 +82,20 @@ public sealed class OnnxDetectionModel : IDetectionModel<RgbImageFrame>, IDispos
 
             var rows = checked((int)dimensions[1]);
             var columns = checked((int)dimensions[2]);
-            var detections = string.Equals(_descriptor.Manifest.Decoder, "YOLOS", StringComparison.OrdinalIgnoreCase)
-                ? _yolosDecoder.Decode(
-                    output.GetTensorDataAsSpan<float>(), rows, columns, _descriptor.Labels, image.Map,
-                    _options.ConfidenceThreshold, _options.NonMaximumSuppressionThreshold)
-                : _decoder.Decode(
-                    output.GetTensorDataAsSpan<float>(), rows, columns, _descriptor.Labels, image.Map,
+            var outputData = output.GetTensorDataAsSpan<float>();
+            IReadOnlyList<Detection> detections = _descriptor.Manifest.Decoder.ToUpperInvariant() switch
+            {
+                "YOLOS" => _yolosDecoder.Decode(
+                    outputData, rows, columns, _descriptor.Labels, image.Map,
+                    _options.ConfidenceThreshold, _options.NonMaximumSuppressionThreshold),
+                "YOLO26" => _yolo26Decoder.Decode(
+                    outputData, rows, columns, _descriptor.Labels, image.Map,
+                    _options.ConfidenceThreshold),
+                _ => _decoder.Decode(
+                    outputData, rows, columns, _descriptor.Labels, image.Map,
                     _options.ConfidenceThreshold, _options.NonMaximumSuppressionThreshold,
-                    _descriptor.Manifest.Output.Strides);
+                    _descriptor.Manifest.Output.Strides)
+            };
             stopwatch.Stop();
             _health = _health with { IsAvailable = true, Latency = stopwatch.Elapsed };
             return ValueTask.FromResult(detections);
