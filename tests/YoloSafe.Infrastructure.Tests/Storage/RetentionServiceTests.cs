@@ -24,6 +24,9 @@ public sealed class RetentionServiceTests
             Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(dataRoot, oldPath.Replace('/', Path.DirectorySeparatorChar)))!);
             Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(dataRoot, recentPath.Replace('/', Path.DirectorySeparatorChar)))!);
             await File.WriteAllBytesAsync(Path.Combine(dataRoot, oldPath.Replace('/', Path.DirectorySeparatorChar)), [1]);
+            var oldInferencePath = SnapshotPathConvention.GetInferencePath(
+                Path.Combine(dataRoot, oldPath.Replace('/', Path.DirectorySeparatorChar)));
+            await File.WriteAllBytesAsync(oldInferencePath, [3]);
             await File.WriteAllBytesAsync(Path.Combine(dataRoot, recentPath.Replace('/', Path.DirectorySeparatorChar)), [2]);
             var now = new DateTimeOffset(2026, 8, 12, 0, 0, 0, TimeSpan.Zero);
             await alarms.InsertAsync(CreateAlarm(now.AddDays(-91), oldPath));
@@ -33,7 +36,9 @@ public sealed class RetentionServiceTests
 
             Assert.Equal(1, report.DeletedAlarms);
             Assert.False(File.Exists(Path.Combine(dataRoot, oldPath.Replace('/', Path.DirectorySeparatorChar))));
+            Assert.False(File.Exists(oldInferencePath));
             Assert.True(File.Exists(Path.Combine(dataRoot, recentPath.Replace('/', Path.DirectorySeparatorChar))));
+            Assert.Equal(2, report.DeletedFiles);
             Assert.Equal(1, await alarms.CountAsync(new AlarmFilter()));
         }
         finally

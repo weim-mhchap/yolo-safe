@@ -63,6 +63,7 @@ public sealed class RetentionService
 
             try
             {
+                var inferencePath = SnapshotPathConvention.GetInferencePath(fullPath);
                 if (File.Exists(fullPath))
                 {
                     File.Delete(fullPath);
@@ -71,6 +72,11 @@ public sealed class RetentionService
                 else
                 {
                     missingFiles++;
+                }
+                if (File.Exists(inferencePath))
+                {
+                    File.Delete(inferencePath);
+                    deletedFiles++;
                 }
                 deletable.Add(candidate.EventId);
             }

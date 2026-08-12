@@ -307,6 +307,8 @@ public sealed class DetectionPipeline : IAsyncDisposable
                     item.Profile,
                     item.SourceGeneration,
                     frame,
+                    detections,
+                    trackedPeople,
                     cancellationToken).ConfigureAwait(false);
             }
 
@@ -367,12 +369,15 @@ public sealed class DetectionPipeline : IAsyncDisposable
         StrategyProfile profile,
         long sourceGeneration,
         VideoFrame frame,
+        IReadOnlyList<Detection> detections,
+        IReadOnlyList<TrackedPerson> trackedPeople,
         CancellationToken cancellationToken)
     {
         await _alarmLifecycleGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            await ApplyTransitionCoreAsync(transition, profile, frame, cancellationToken).ConfigureAwait(false);
+            await ApplyTransitionCoreAsync(
+                transition, profile, frame, detections, trackedPeople, cancellationToken).ConfigureAwait(false);
             if (transition.Kind == AlarmTransitionKind.Started)
             {
                 await CloseStartedAcrossSourceLossAsync(
@@ -392,6 +397,8 @@ public sealed class DetectionPipeline : IAsyncDisposable
         AlarmTransition transition,
         StrategyProfile profile,
         VideoFrame frame,
+        IReadOnlyList<Detection> detections,
+        IReadOnlyList<TrackedPerson> trackedPeople,
         CancellationToken cancellationToken)
     {
         var key = new AlarmKey(transition.TrackId, transition.ViolationType);
@@ -417,7 +424,24 @@ public sealed class DetectionPipeline : IAsyncDisposable
         SnapshotSaveResult snapshot;
         try
         {
-            snapshot = await _snapshotStore.SaveAsync(frame, eventId, transition.TriggeredAt, cancellationToken).ConfigureAwait(false);
+            var annotations = trackedPeople
+                .Select(person => new SnapshotAnnotation(
+                    $"person T{person.TrackId}", person.Person.Confidence, person.Person.Bounds))
+                .Concat(detections
+                    .Where(detection => !string.Equals(detection.Label, "person", StringComparison.OrdinalIgnoreCase))
+                    .Select(detection => new SnapshotAnnotation(
+                        detection.Label, detection.Confidence, detection.Bounds)))
+                .ToArray();
+            snapshot = await _snapshotStore.SaveEvidenceAsync(
+                frame,
+                eventId,
+                transition.TriggeredAt,
+                new SnapshotEvidence(
+                    transition.ViolationType,
+                    transition.TrackId,
+                    transition.MaximumConfidence,
+                    Array.AsReadOnly(annotations)),
+                cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

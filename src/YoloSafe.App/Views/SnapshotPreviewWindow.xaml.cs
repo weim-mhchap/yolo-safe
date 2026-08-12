@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Media.Imaging;
+using YoloSafe.Infrastructure.Storage;
 
 namespace YoloSafe.App.Views;
 
@@ -12,14 +13,25 @@ public partial class SnapshotPreviewWindow : Window
         ImagePath = Path.GetFullPath(imagePath);
         DataContext = this;
 
-        using var stream = File.OpenRead(ImagePath);
+        OriginalImage.Source = LoadBitmap(ImagePath);
+        var inferencePath = SnapshotPathConvention.GetInferencePath(ImagePath);
+        if (File.Exists(inferencePath))
+        {
+            InferenceImage.Source = LoadBitmap(inferencePath);
+            InferenceUnavailableText.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private static BitmapImage LoadBitmap(string path)
+    {
+        using var stream = File.OpenRead(path);
         var bitmap = new BitmapImage();
         bitmap.BeginInit();
         bitmap.CacheOption = BitmapCacheOption.OnLoad;
         bitmap.StreamSource = stream;
         bitmap.EndInit();
         bitmap.Freeze();
-        PreviewImage.Source = bitmap;
+        return bitmap;
     }
 
     public string ImagePath { get; }
