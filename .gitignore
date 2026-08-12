@@ -12,6 +12,10 @@ coverage/
 Data/
 Logs/
 
+# Model weights are deployed manually and never committed.
+Models/**/*.onnx
+models/**/*.onnx
+
 # IDE state
 .vs/
 *.user
