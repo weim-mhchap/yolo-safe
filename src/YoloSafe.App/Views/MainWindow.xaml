@@ -191,9 +191,19 @@
                                 <TextBox Width="160" Text="{Binding AlarmHistory.DisposedBy, UpdateSourceTrigger=PropertyChanged}" />
                                 <Button Margin="8,0" Command="{Binding AlarmHistory.MarkConfirmedCommand}" Content="人工确认" />
                                 <Button Command="{Binding AlarmHistory.MarkFalsePositiveCommand}" Content="标记误报" />
+                                <Button
+                                    Margin="8,0,0,0"
+                                    Command="{Binding AlarmHistory.PreviewSnapshotCommand}"
+                                    Content="预览截图" />
                                 <Button Margin="8,0,0,0" Command="{Binding AlarmHistory.LocateSnapshotCommand}" Content="定位截图" />
                             </StackPanel>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Orientation="Horizontal">
+                                <TextBlock Margin="0,8,8,0" Text="每页" />
+                                <ComboBox
+                                    Width="80"
+                                    Margin="0,0,12,0"
+                                    ItemsSource="{Binding AlarmHistory.PageSizes}"
+                                    SelectedItem="{Binding AlarmHistory.PageSize, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                                 <Button Command="{Binding AlarmHistory.PreviousPageCommand}" Content="上一页" />
                                 <TextBlock Margin="12,8" Text="{Binding AlarmHistory.StatusMessage}" />
                                 <Button Command="{Binding AlarmHistory.NextPageCommand}" Content="下一页" />

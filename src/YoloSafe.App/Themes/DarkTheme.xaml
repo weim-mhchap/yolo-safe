@@ -215,6 +215,7 @@
                             Focusable="False"
                             IsHitTestVisible="{TemplateBinding IsDropDownOpen}"
                             IsOpen="{TemplateBinding IsDropDownOpen}"
+                            PlacementTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}"
                             Placement="Bottom"
                             PopupAnimation="Fade">
                             <Border
@@ -290,6 +291,13 @@
                     <Setter Property="Padding" Value="12,10" />
                     <Setter Property="FontWeight" Value="SemiBold" />
                     <Setter Property="HorizontalContentAlignment" Value="Center" />
+                </Style>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="RowStyle">
+            <Setter.Value>
+                <Style TargetType="DataGridRow">
+                    <Setter Property="VerticalContentAlignment" Value="Center" />
                 </Style>
             </Setter.Value>
         </Setter>

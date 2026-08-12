@@ -1,0 +1,45 @@
+<Window
+    x:Class="YoloSafe.App.Views.SnapshotPreviewWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="报警截图预览"
+    Width="960"
+    Height="680"
+    MinWidth="640"
+    MinHeight="480"
+    Background="{StaticResource AppBackground}"
+    WindowStartupLocation="CenterOwner">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <TextBlock
+            FontSize="18"
+            FontWeight="SemiBold"
+            Text="报警截图预览" />
+        <Border
+            Grid.Row="1"
+            Margin="0,12"
+            Background="Black"
+            BorderBrush="{StaticResource PanelBorder}"
+            BorderThickness="1"
+            CornerRadius="6">
+            <Image x:Name="PreviewImage" Stretch="Uniform" />
+        </Border>
+        <Grid Grid.Row="2">
+            <TextBlock
+                MaxWidth="760"
+                VerticalAlignment="Center"
+                Foreground="{StaticResource TextSecondary}"
+                Text="{Binding ImagePath}"
+                TextTrimming="CharacterEllipsis"
+                ToolTip="{Binding ImagePath}" />
+            <Button
+                HorizontalAlignment="Right"
+                Click="CloseButton_OnClick"
+                Content="关闭" />
+        </Grid>
+    </Grid>
+</Window>

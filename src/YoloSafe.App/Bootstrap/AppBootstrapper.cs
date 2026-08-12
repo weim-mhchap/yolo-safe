@@ -69,7 +69,8 @@ public sealed class AppBootstrapper
         var lifecycle = new ApplicationLifecycle(controller, retention, new DatabaseShutdownStep());
 
         var live = new LiveMonitorViewModel(controller, dispatcher, fixedModelsValid, modelStatusText);
-        var history = new AlarmHistoryViewModel(alarmRepository, dispatcher, paths.DataDirectory);
+        var history = new AlarmHistoryViewModel(
+            alarmRepository, dispatcher, paths.DataDirectory, new SnapshotPreviewService());
         var settings = new SettingsViewModel(configuration, modelStatuses, configurationStore);
         return new AppRuntime(new MainViewModel(live, history, settings), lifecycle);
     }
