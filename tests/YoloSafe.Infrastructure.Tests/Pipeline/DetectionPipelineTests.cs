@@ -216,6 +216,49 @@ public sealed class DetectionPipelineTests
     }
 
     [Fact]
+    public async Task DisconnectAfterStartedGenerationButBeforeApply_ClosesSqliteAlarmAndClearsActiveMap()
+    {
+        await using var database = await PersistenceTestDatabase.CreateAsync();
+        await new ConfigurationRepository(database.Database).SaveVideoSourceAsync(new VideoSourceConfiguration(
+            "line-1", "Line 1", "File", "test.mp4", null, true, "{}", T0));
+        var repository = new AlarmRepository(database.Database);
+        var source = new FakeVideoSource();
+        var clock = new FakeClock(T0);
+        var checkpoint = new BlockingTransitionObserver();
+        await using var pipeline = CreatePipeline(
+            source,
+            new FakeModel("PersonPhone", [], Person(), Phone()),
+            new FakeModel("SafetyHelmet", []),
+            repository,
+            new FakeSnapshotStore(),
+            new FakeAlarmSink(),
+            clock: clock,
+            transitionCreatedObserver: checkpoint.Observe);
+
+        await pipeline.StartAsync();
+        for (var second = 0; second < 2; second++)
+        {
+            await source.WriteAsync(Frame(second + 1, T0.AddSeconds(second)));
+            await WaitUntilAsync(() => pipeline.Metrics.ProcessedFrames >= second + 1);
+        }
+        await source.WriteAsync(Frame(3, T0.AddSeconds(2)));
+        await checkpoint.Entered.Task.WaitAsync(TimeSpan.FromSeconds(2));
+
+        clock.UtcNow = T0.AddSeconds(3);
+        source.Disconnect();
+        checkpoint.Release();
+
+        await WaitUntilAsync(async () =>
+        {
+            var events = await repository.SearchAsync(new AlarmFilter(), 1, 10);
+            return events.Count == 1 && events[0].EndedAt is not null;
+        });
+        var persisted = Assert.Single(await repository.SearchAsync(new AlarmFilter(), 1, 10));
+        Assert.Equal(T0.AddSeconds(3), persisted.EndedAt);
+        Assert.Equal(0, GetActiveAlarmCount(pipeline));
+    }
+
+    [Fact]
     public async Task StaleInferenceResult_DoesNotPublishOverlayButUpdatesMetrics()
     {
         var source = new FakeVideoSource();
@@ -295,7 +338,8 @@ public sealed class DetectionPipelineTests
         IObjectTracker? tracker = null,
         IBehaviorStrategy? phoneStrategy = null,
         IClock? clock = null,
-        TimeSpan? overlayFreshness = null)
+        TimeSpan? overlayFreshness = null,
+        Action<AlarmTransition>? transitionCreatedObserver = null)
     {
         var phoneProfile = StrategyProfile.PhoneDefaults();
         var helmetProfile = StrategyProfile.HelmetDefaults() with { Enabled = false };
@@ -320,7 +364,8 @@ public sealed class DetectionPipelineTests
             snapshots,
             sound,
             options,
-            clock ?? new FakeClock(T0));
+            clock ?? new FakeClock(T0),
+            transitionCreatedObserver);
     }
 
     private static NormalizedPolygon FullFrameZone() => new(
@@ -372,6 +417,8 @@ public sealed class DetectionPipelineTests
 
         public bool IsDisposed { get; private set; }
 
+        public TaskCompletionSource DisconnectStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public Task StartAsync(CancellationToken cancellationToken = default)
         {
             StatusChanged?.Invoke(new VideoSourceStatus(VideoSourceState.Streaming, "Streaming"));
@@ -391,7 +438,11 @@ public sealed class DetectionPipelineTests
 
         public void Complete() => _frames.Writer.TryComplete();
 
-        public void Disconnect() => StatusChanged?.Invoke(new VideoSourceStatus(VideoSourceState.Reconnecting, "Reconnecting"));
+        public void Disconnect()
+        {
+            DisconnectStarted.TrySetResult();
+            StatusChanged?.Invoke(new VideoSourceStatus(VideoSourceState.Reconnecting, "Reconnecting"));
+        }
 
         public ValueTask DisposeAsync()
         {
@@ -480,6 +531,22 @@ public sealed class DetectionPipelineTests
         }
 
         public void Release() => _release.TrySetResult();
+    }
+
+    private sealed class BlockingTransitionObserver
+    {
+        private readonly ManualResetEventSlim _release = new();
+
+        public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void Observe(AlarmTransition transition)
+        {
+            if (transition.Kind != AlarmTransitionKind.Started) return;
+            Entered.TrySetResult();
+            _release.Wait();
+        }
+
+        public void Release() => _release.Set();
     }
 
     private sealed class BlockingInsertRepository(IAlarmRepository inner, BlockingBoundary boundary) : IAlarmRepository

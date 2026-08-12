@@ -77,11 +77,14 @@ public sealed class DetectionPipeline : IAsyncDisposable
     private readonly IAlarmSink _alarmSink;
     private readonly DetectionPipelineOptions _options;
     private readonly IClock _clock;
+    private readonly Action<AlarmTransition>? _transitionCreatedObserver;
     private readonly object _lifecycleGate = new();
     private readonly object _stateGate = new();
     private readonly SemaphoreSlim _alarmLifecycleGate = new(1, 1);
     private readonly Dictionary<AlarmKey, ActiveAlarmEntry> _activeEvents = [];
     private int[] _lastTrackIds = [];
+    private long _sourceGeneration;
+    private DateTimeOffset _latestSourceLossAt;
     private CancellationTokenSource? _runCancellation;
     private Task? _pumpTask;
     private Task? _workerTask;
@@ -103,7 +106,8 @@ public sealed class DetectionPipeline : IAsyncDisposable
         ISnapshotStore snapshotStore,
         IAlarmSink alarmSink,
         DetectionPipelineOptions options,
-        IClock? clock = null)
+        IClock? clock = null,
+        Action<AlarmTransition>? transitionCreatedObserver = null)
     {
         _videoSource = videoSource ?? throw new ArgumentNullException(nameof(videoSource));
         _frameBuffer = frameBuffer ?? throw new ArgumentNullException(nameof(frameBuffer));
@@ -118,6 +122,7 @@ public sealed class DetectionPipeline : IAsyncDisposable
         _alarmSink = alarmSink ?? throw new ArgumentNullException(nameof(alarmSink));
         _options = (options ?? throw new ArgumentNullException(nameof(options))).Validate();
         _clock = clock ?? SystemClock.Instance;
+        _transitionCreatedObserver = transitionCreatedObserver;
     }
 
     public event Action<PreviewFrame>? PreviewAvailable;
@@ -269,7 +274,7 @@ public sealed class DetectionPipeline : IAsyncDisposable
 
             IReadOnlyList<TrackedPerson> trackedPeople;
             IReadOnlyList<int> expiredTrackIds;
-            List<(AlarmTransition Transition, StrategyProfile Profile)> transitions = [];
+            List<(AlarmTransition Transition, StrategyProfile Profile, long SourceGeneration)> transitions = [];
             var evidence = new Dictionary<string, BehaviorEvidence>(StringComparer.Ordinal);
             lock (_stateGate)
             {
@@ -284,7 +289,10 @@ public sealed class DetectionPipeline : IAsyncDisposable
                     var result = Evaluate(person, trackedPeople, detections, profile, frame.SourceTimestamp);
                     evidence[$"{person.TrackId}:{profile.ViolationType}"] = result;
                     var transition = _stateMachine.Update(person.TrackId, profile.ViolationType, result, profile, frame.SourceTimestamp);
-                    if (transition is not null) transitions.Add((transition, profile));
+                    if (transition is not null)
+                    {
+                        transitions.Add((transition, profile, _sourceGeneration));
+                    }
                     ObserveActiveConfidence(person.TrackId, profile.ViolationType, result.Confidence);
                 }
             }
@@ -293,7 +301,13 @@ public sealed class DetectionPipeline : IAsyncDisposable
 
             foreach (var item in transitions)
             {
-                await ApplyTransitionAsync(item.Transition, item.Profile, frame, cancellationToken).ConfigureAwait(false);
+                _transitionCreatedObserver?.Invoke(item.Transition);
+                await ApplyTransitionAsync(
+                    item.Transition,
+                    item.Profile,
+                    item.SourceGeneration,
+                    frame,
+                    cancellationToken).ConfigureAwait(false);
             }
 
             var age = _clock.UtcNow - frame.CapturedAt;
@@ -351,6 +365,7 @@ public sealed class DetectionPipeline : IAsyncDisposable
     private async Task ApplyTransitionAsync(
         AlarmTransition transition,
         StrategyProfile profile,
+        long sourceGeneration,
         VideoFrame frame,
         CancellationToken cancellationToken)
     {
@@ -358,6 +373,14 @@ public sealed class DetectionPipeline : IAsyncDisposable
         try
         {
             await ApplyTransitionCoreAsync(transition, profile, frame, cancellationToken).ConfigureAwait(false);
+            if (transition.Kind == AlarmTransitionKind.Started)
+            {
+                await CloseStartedAcrossSourceLossAsync(
+                    transition.TrackId,
+                    transition.ViolationType,
+                    sourceGeneration,
+                    cancellationToken).ConfigureAwait(false);
+            }
         }
         finally
         {
@@ -462,6 +485,8 @@ public sealed class DetectionPipeline : IAsyncDisposable
             lock (_stateGate)
             {
                 expiredTrackIds = _lastTrackIds;
+                _sourceGeneration++;
+                _latestSourceLossAt = _clock.UtcNow;
                 _stateMachine.ExpireTracks(expiredTrackIds);
                 _lastTrackIds = [];
             }
@@ -541,6 +566,36 @@ public sealed class DetectionPipeline : IAsyncDisposable
         finally
         {
             _alarmLifecycleGate.Release();
+        }
+    }
+
+    private async Task CloseStartedAcrossSourceLossAsync(
+        int trackId,
+        string violationType,
+        long transitionGeneration,
+        CancellationToken cancellationToken)
+    {
+        ActiveAlarmEntry? active = null;
+        DateTimeOffset endedAt;
+        lock (_stateGate)
+        {
+            if (_sourceGeneration == transitionGeneration) return;
+            endedAt = _latestSourceLossAt;
+            _activeEvents.Remove(new AlarmKey(trackId, violationType), out active);
+        }
+
+        if (active is null) return;
+        try
+        {
+            await _alarmRepository.UpdateEndAsync(
+                active.EventId,
+                endedAt,
+                active.MaximumConfidence,
+                cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            PublishHealth("Database", PipelineHealthState.Degraded, $"Alarm source-loss update failed ({exception.GetType().Name}).");
         }
     }
 
