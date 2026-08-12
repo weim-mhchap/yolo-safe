@@ -223,7 +223,32 @@
                                     <StackPanel Margin="0,0,12,0"><TextBlock Text="来源名称" /><TextBox Text="{Binding Settings.SourceName}" /></StackPanel>
                                     <StackPanel Margin="0,0,12,0"><TextBlock Text="类型" /><ComboBox ItemsSource="{Binding Settings.SourceTypes}" SelectedItem="{Binding Settings.SourceType}" /></StackPanel>
                                     <StackPanel><TextBlock Text="RTSP 地址 / 文件路径" /><TextBox Text="{Binding Settings.SourceAddress}" /></StackPanel>
-                                    <StackPanel Margin="12,0,0,0"><TextBlock Text="USB 设备序号" /><TextBox Text="{Binding Settings.UsbDeviceIndex}" /></StackPanel>
+                                    <StackPanel Margin="12,0,0,0">
+                                        <TextBlock Text="USB摄像头" />
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="8" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <ComboBox
+                                                DisplayMemberPath="DisplayName"
+                                                ItemsSource="{Binding Settings.Cameras}"
+                                                SelectedItem="{Binding Settings.SelectedCamera}" />
+                                            <Button
+                                                Grid.Column="2"
+                                                Padding="10,6"
+                                                Command="{Binding Settings.RefreshCamerasCommand}"
+                                                Content="刷新" />
+                                        </Grid>
+                                        <TextBlock
+                                            Margin="0,4,0,0"
+                                            FontSize="11"
+                                            Foreground="{StaticResource TextSecondary}"
+                                            Text="{Binding Settings.CameraStatus}"
+                                            TextTrimming="CharacterEllipsis"
+                                            ToolTip="{Binding Settings.CameraStatus}" />
+                                    </StackPanel>
                                 </UniformGrid>
                             </StackPanel>
                         </Border>

@@ -373,18 +373,18 @@ public sealed class OpenCvVideoSource : IVideoSource
             return _captureFactory.Open(_options, VideoCaptureBackend.Ffmpeg);
         }
 
-        IVideoCaptureSession? mediaFoundation = null;
+        IVideoCaptureSession? directShow = null;
         try
         {
-            mediaFoundation = _captureFactory.Open(_options, VideoCaptureBackend.MediaFoundation);
-            if (mediaFoundation.IsOpened) return mediaFoundation;
+            directShow = _captureFactory.Open(_options, VideoCaptureBackend.DirectShow);
+            if (directShow.IsOpened) return directShow;
         }
         catch
         {
-            // MSMF failures still permit the required DirectShow fallback.
+            // DirectShow failures still permit the Media Foundation fallback.
         }
-        mediaFoundation?.Dispose();
-        return _captureFactory.Open(_options, VideoCaptureBackend.DirectShow);
+        directShow?.Dispose();
+        return _captureFactory.Open(_options, VideoCaptureBackend.MediaFoundation);
     }
 
     private void SetActiveCapture(IVideoCaptureSession capture)

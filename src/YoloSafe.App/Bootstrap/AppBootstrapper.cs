@@ -71,7 +71,8 @@ public sealed class AppBootstrapper
         var live = new LiveMonitorViewModel(controller, dispatcher, fixedModelsValid, modelStatusText);
         var history = new AlarmHistoryViewModel(
             alarmRepository, dispatcher, paths.DataDirectory, new SnapshotPreviewService());
-        var settings = new SettingsViewModel(configuration, modelStatuses, configurationStore);
+        var settings = new SettingsViewModel(
+            configuration, modelStatuses, configurationStore, new DirectShowCameraDeviceEnumerator());
         return new AppRuntime(new MainViewModel(live, history, settings), lifecycle);
     }
 

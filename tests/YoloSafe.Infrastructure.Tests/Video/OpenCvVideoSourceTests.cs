@@ -140,7 +140,7 @@ public sealed class OpenCvVideoSourceTests
     }
 
     [Fact]
-    public async Task Usb_TriesMediaFoundationBeforeDirectShowFallback()
+    public async Task Usb_TriesDirectShowBeforeMediaFoundationFallback()
     {
         var factory = new FakeCaptureFactory(new FakeCapture(false), new FakeCapture(true));
         await using var source = new OpenCvVideoSource(
@@ -150,7 +150,7 @@ public sealed class OpenCvVideoSourceTests
         await WaitUntilAsync(() => factory.RequestedBackends.Count >= 2);
         await source.StopAsync();
 
-        Assert.Equal([VideoCaptureBackend.MediaFoundation, VideoCaptureBackend.DirectShow], factory.RequestedBackends.Take(2));
+        Assert.Equal([VideoCaptureBackend.DirectShow, VideoCaptureBackend.MediaFoundation], factory.RequestedBackends.Take(2));
     }
 
     [Fact]
@@ -202,18 +202,18 @@ public sealed class OpenCvVideoSourceTests
     }
 
     [Fact]
-    public async Task Usb_MediaFoundationExceptionStillFallsBackToDirectShow()
+    public async Task Usb_DirectShowExceptionStillFallsBackToMediaFoundation()
     {
-        var factory = new ThrowingMediaFoundationFactory();
+        var factory = new ThrowingDirectShowFactory();
         await using var source = new OpenCvVideoSource(
             VideoSourceOptions.Usb("usb-1", 0), factory, new ReconnectPolicy(TimeSpan.Zero, TimeSpan.Zero));
 
         await source.StartAsync();
-        await WaitUntilAsync(() => factory.RequestedBackends.Contains(VideoCaptureBackend.DirectShow));
+        await WaitUntilAsync(() => factory.RequestedBackends.Contains(VideoCaptureBackend.MediaFoundation));
         await source.StopAsync();
 
-        Assert.Equal(VideoCaptureBackend.MediaFoundation, factory.RequestedBackends[0]);
-        Assert.Equal(VideoCaptureBackend.DirectShow, factory.RequestedBackends[1]);
+        Assert.Equal(VideoCaptureBackend.DirectShow, factory.RequestedBackends[0]);
+        Assert.Equal(VideoCaptureBackend.MediaFoundation, factory.RequestedBackends[1]);
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition)
@@ -283,14 +283,14 @@ public sealed class OpenCvVideoSourceTests
         }
     }
 
-    private sealed class ThrowingMediaFoundationFactory : IVideoCaptureFactory
+    private sealed class ThrowingDirectShowFactory : IVideoCaptureFactory
     {
         public List<VideoCaptureBackend> RequestedBackends { get; } = [];
 
         public IVideoCaptureSession Open(VideoSourceOptions options, VideoCaptureBackend backend)
         {
             RequestedBackends.Add(backend);
-            if (backend == VideoCaptureBackend.MediaFoundation) throw new IOException("MSMF failed");
+            if (backend == VideoCaptureBackend.DirectShow) throw new IOException("DSHOW failed");
             return new FakeCapture(true);
         }
     }

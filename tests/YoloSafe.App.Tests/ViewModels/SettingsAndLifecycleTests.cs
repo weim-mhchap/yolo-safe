@@ -2,6 +2,7 @@ using YoloSafe.App.Bootstrap;
 using YoloSafe.App.Models;
 using YoloSafe.App.Services;
 using YoloSafe.App.ViewModels;
+using YoloSafe.Infrastructure.Video;
 
 namespace YoloSafe.App.Tests.ViewModels;
 
@@ -18,6 +19,27 @@ public sealed class SettingsAndLifecycleTests
 
         Assert.Equal(new[] { new ZonePoint(0, .25), new ZonePoint(.5, .5), new ZonePoint(1, 1) }, viewModel.Points);
         Assert.True(viewModel.IsValid);
+    }
+
+    [Fact]
+    public async Task CameraList_IsDetectedAtStartup_AndRefreshUpdatesSelectedDeviceIndex()
+    {
+        var configuration = AppConfiguration.CreateDefault();
+        configuration.UsbDeviceIndex = 1;
+        var enumerator = new SequenceCameraEnumerator(
+            [new CameraDeviceInfo(0, "Integrated Camera"), new CameraDeviceInfo(1, "USB Camera")],
+            [new CameraDeviceInfo(0, "USB Camera")]);
+
+        var viewModel = new SettingsViewModel(configuration, [], cameraDeviceEnumerator: enumerator);
+
+        Assert.Equal("USB Camera", viewModel.SelectedCamera?.Name);
+        Assert.Equal(1, viewModel.UsbDeviceIndex);
+
+        await viewModel.RefreshCamerasCommand.ExecuteAsync(null);
+
+        Assert.Single(viewModel.Cameras);
+        Assert.Equal("USB Camera", viewModel.SelectedCamera?.Name);
+        Assert.Equal(0, viewModel.UsbDeviceIndex);
     }
 
     [Fact]
@@ -77,5 +99,13 @@ public sealed class SettingsAndLifecycleTests
             if (fail) throw new InvalidOperationException(name);
             return Task.CompletedTask;
         }
+    }
+
+    private sealed class SequenceCameraEnumerator(params IReadOnlyList<CameraDeviceInfo>[] results) : ICameraDeviceEnumerator
+    {
+        private readonly Queue<IReadOnlyList<CameraDeviceInfo>> _results = new(results);
+
+        public IReadOnlyList<CameraDeviceInfo> Enumerate() =>
+            _results.Count > 0 ? _results.Dequeue() : [];
     }
 }
