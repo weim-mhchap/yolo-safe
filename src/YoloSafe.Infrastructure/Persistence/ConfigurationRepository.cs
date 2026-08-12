@@ -1,0 +1,251 @@
+using System.Globalization;
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using YoloSafe.Core.Abstractions;
+using YoloSafe.Core.Configuration;
+
+namespace YoloSafe.Infrastructure.Persistence;
+
+public sealed class ConfigurationRepository : IConfigurationRepository
+{
+    private const string RedactedValue = "***CHANGED***";
+    private static readonly JsonSerializerOptions SerializerOptions = new() { PropertyNameCaseInsensitive = true };
+    private readonly SqliteDatabase _database;
+
+    public ConfigurationRepository(SqliteDatabase database) => _database = database ?? throw new ArgumentNullException(nameof(database));
+
+    public async Task SaveVideoSourceAsync(VideoSourceConfiguration source, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        Require(source.VideoSourceId, nameof(source.VideoSourceId));
+        Require(source.Name, nameof(source.Name));
+        Require(source.SourceType, nameof(source.SourceType));
+        Require(source.Address, nameof(source.Address));
+        await using var connection = await _database.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = @"INSERT INTO VideoSources (VideoSourceId, Name, SourceType, Address, EncryptedCredential, Enabled, ReconnectOptionsJson, UpdatedAt)
+VALUES ($id, $name, $type, $address, $credential, $enabled, $reconnect, $updated)
+ON CONFLICT(VideoSourceId) DO UPDATE SET Name = excluded.Name, SourceType = excluded.SourceType, Address = excluded.Address, EncryptedCredential = excluded.EncryptedCredential, Enabled = excluded.Enabled, ReconnectOptionsJson = excluded.ReconnectOptionsJson, UpdatedAt = excluded.UpdatedAt;";
+        command.Parameters.AddWithValue("$id", source.VideoSourceId);
+        command.Parameters.AddWithValue("$name", source.Name);
+        command.Parameters.AddWithValue("$type", source.SourceType);
+        command.Parameters.AddWithValue("$address", source.Address);
+        command.Parameters.AddWithValue("$credential", (object?)source.EncryptedCredential ?? DBNull.Value);
+        command.Parameters.AddWithValue("$enabled", source.Enabled ? 1 : 0);
+        command.Parameters.AddWithValue("$reconnect", source.ReconnectOptionsJson);
+        command.Parameters.AddWithValue("$updated", StoreTime(source.UpdatedAt));
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<VideoSourceConfiguration>> GetVideoSourcesAsync(CancellationToken cancellationToken = default)
+    {
+        await using var connection = await _database.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT VideoSourceId, Name, SourceType, Address, EncryptedCredential, Enabled, ReconnectOptionsJson, UpdatedAt FROM VideoSources ORDER BY Name, VideoSourceId;";
+        var sources = new List<VideoSourceConfiguration>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            sources.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.IsDBNull(4) ? null : reader.GetString(4), reader.GetInt64(5) != 0, reader.GetString(6), ReadTime(reader.GetString(7))));
+        return sources.AsReadOnly();
+    }
+
+    public async Task SaveZoneAsync(DetectionZoneConfiguration zone, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(zone);
+        Require(zone.VideoSourceId, nameof(zone.VideoSourceId));
+        Require(zone.Name, nameof(zone.Name));
+        ValidateNormalizedPolygon(zone.NormalizedPolygonJson);
+        await using var connection = await _database.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = @"INSERT INTO DetectionZones (ZoneId, VideoSourceId, Name, NormalizedPolygonJson, Enabled, UpdatedAt)
+VALUES ($id, $source, $name, $json, $enabled, $updated)
+ON CONFLICT(ZoneId) DO UPDATE SET VideoSourceId = excluded.VideoSourceId, Name = excluded.Name, NormalizedPolygonJson = excluded.NormalizedPolygonJson, Enabled = excluded.Enabled, UpdatedAt = excluded.UpdatedAt;";
+        command.Parameters.AddWithValue("$id", zone.ZoneId.ToString("D"));
+        command.Parameters.AddWithValue("$source", zone.VideoSourceId);
+        command.Parameters.AddWithValue("$name", zone.Name);
+        command.Parameters.AddWithValue("$json", zone.NormalizedPolygonJson);
+        command.Parameters.AddWithValue("$enabled", zone.Enabled ? 1 : 0);
+        command.Parameters.AddWithValue("$updated", StoreTime(zone.UpdatedAt));
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<DetectionZoneConfiguration>> GetZonesAsync(string videoSourceId, CancellationToken cancellationToken = default)
+    {
+        Require(videoSourceId, nameof(videoSourceId));
+        await using var connection = await _database.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT ZoneId, VideoSourceId, Name, NormalizedPolygonJson, Enabled, UpdatedAt FROM DetectionZones WHERE VideoSourceId = $source ORDER BY Name, ZoneId;";
+        command.Parameters.AddWithValue("$source", videoSourceId);
+        var zones = new List<DetectionZoneConfiguration>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            zones.Add(new(Guid.Parse(reader.GetString(0)), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetInt64(4) != 0, ReadTime(reader.GetString(5))));
+        return zones.AsReadOnly();
+    }
+
+    public async Task SaveStrategyProfileAsync(StrategyProfile profile, DateTimeOffset updatedAt, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        await using var connection = await _database.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = @"INSERT INTO StrategyProfiles (ViolationType, StrategyType, ConfigurationJson, Enabled, UpdatedAt)
+VALUES ($violation, $strategy, $configuration, $enabled, $updated)
+ON CONFLICT(ViolationType) DO UPDATE SET StrategyType = excluded.StrategyType, ConfigurationJson = excluded.ConfigurationJson, Enabled = excluded.Enabled, UpdatedAt = excluded.UpdatedAt;";
+        command.Parameters.AddWithValue("$violation", profile.ViolationType);
+        command.Parameters.AddWithValue("$strategy", profile.StrategyType);
+        command.Parameters.AddWithValue("$configuration", JsonSerializer.Serialize(profile, SerializerOptions));
+        command.Parameters.AddWithValue("$enabled", profile.Enabled ? 1 : 0);
+        command.Parameters.AddWithValue("$updated", StoreTime(updatedAt));
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<StrategyProfile>> GetStrategyProfilesAsync(CancellationToken cancellationToken = default)
+    {
+        await using var connection = await _database.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT ConfigurationJson FROM StrategyProfiles ORDER BY ViolationType;";
+        var profiles = new List<StrategyProfile>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+        {
+            var profile = JsonSerializer.Deserialize<StrategyProfile>(reader.GetString(0), SerializerOptions)
+                ?? throw new InvalidDataException("A strategy profile stored in SQLite could not be read.");
+            profiles.Add(profile);
+        }
+        return profiles.AsReadOnly();
+    }
+
+    public async Task SaveModelAsync(ModelPackageConfiguration model, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        Require(model.Purpose, nameof(model.Purpose));
+        Require(model.Name, nameof(model.Name));
+        Require(model.Version, nameof(model.Version));
+        await using var connection = await _database.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        if (model.IsActive)
+        {
+            await using var deactivate = connection.CreateCommand();
+            deactivate.Transaction = transaction;
+            deactivate.CommandText = "UPDATE ModelPackages SET IsActive = 0 WHERE Purpose = $purpose AND PackageId <> $id AND IsActive = 1;";
+            deactivate.Parameters.AddWithValue("$purpose", model.Purpose);
+            deactivate.Parameters.AddWithValue("$id", model.PackageId.ToString("D"));
+            await deactivate.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = @"INSERT INTO ModelPackages (PackageId, Purpose, Name, Version, OnnxRelativePath, LabelsJson, Sha256, License, Source, IsActive, UpdatedAt)
+VALUES ($id, $purpose, $name, $version, $onnx, $labels, $sha, $license, $source, $active, $updated)
+ON CONFLICT(PackageId) DO UPDATE SET Purpose = excluded.Purpose, Name = excluded.Name, Version = excluded.Version, OnnxRelativePath = excluded.OnnxRelativePath, LabelsJson = excluded.LabelsJson, Sha256 = excluded.Sha256, License = excluded.License, Source = excluded.Source, IsActive = excluded.IsActive, UpdatedAt = excluded.UpdatedAt;";
+        AddModelParameters(command, model);
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<ModelPackageConfiguration?> GetActiveModelAsync(string purpose, CancellationToken cancellationToken = default)
+    {
+        Require(purpose, nameof(purpose));
+        var models = await GetModelsAsync(purpose, activeOnly: true, cancellationToken).ConfigureAwait(false);
+        return models.SingleOrDefault();
+    }
+
+    public async Task<IReadOnlyList<ModelPackageConfiguration>> GetModelsAsync(string purpose, bool activeOnly, CancellationToken cancellationToken = default)
+    {
+        Require(purpose, nameof(purpose));
+        await using var connection = await _database.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT PackageId, Purpose, Name, Version, OnnxRelativePath, LabelsJson, Sha256, License, Source, IsActive, UpdatedAt FROM ModelPackages WHERE Purpose = $purpose" + (activeOnly ? " AND IsActive = 1" : string.Empty) + " ORDER BY UpdatedAt DESC, PackageId DESC;";
+        command.Parameters.AddWithValue("$purpose", purpose);
+        var models = new List<ModelPackageConfiguration>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            models.Add(MapModel(reader));
+        return models.AsReadOnly();
+    }
+
+    public async Task RecordAuditAsync(string configurationKey, string? oldValue, string? newValue, string changedBy, DateTimeOffset changedAt, bool sensitive, CancellationToken cancellationToken = default)
+    {
+        Require(configurationKey, nameof(configurationKey));
+        Require(changedBy, nameof(changedBy));
+        await using var connection = await _database.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        await InsertAuditAsync(connection, transaction, configurationKey, oldValue, newValue, changedBy, changedAt, sensitive, cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<ConfigurationChange>> GetAuditAsync(CancellationToken cancellationToken = default)
+    {
+        await using var connection = await _database.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT ChangeId, ConfigurationKey, OldValue, NewValue, ChangedBy, ChangedAt FROM ConfigurationChanges ORDER BY ChangedAt DESC, ChangeId DESC;";
+        var changes = new List<ConfigurationChange>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            changes.Add(new(Guid.Parse(reader.GetString(0)), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3), reader.GetString(4), ReadTime(reader.GetString(5))));
+        return changes.AsReadOnly();
+    }
+
+    internal static async Task InsertAuditAsync(SqliteConnection connection, SqliteTransaction transaction, string configurationKey, string? oldValue, string? newValue, string changedBy, DateTimeOffset changedAt, bool sensitive, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "INSERT INTO ConfigurationChanges (ChangeId, ConfigurationKey, OldValue, NewValue, ChangedBy, ChangedAt) VALUES ($id, $key, $old, $new, $by, $changed);";
+        command.Parameters.AddWithValue("$id", Guid.NewGuid().ToString("D"));
+        command.Parameters.AddWithValue("$key", configurationKey);
+        command.Parameters.AddWithValue("$old", (object?)(sensitive ? RedactedValue : oldValue) ?? DBNull.Value);
+        command.Parameters.AddWithValue("$new", (object?)(sensitive ? RedactedValue : newValue) ?? DBNull.Value);
+        command.Parameters.AddWithValue("$by", changedBy);
+        command.Parameters.AddWithValue("$changed", StoreTime(changedAt));
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static void AddModelParameters(SqliteCommand command, ModelPackageConfiguration model)
+    {
+        command.Parameters.AddWithValue("$id", model.PackageId.ToString("D"));
+        command.Parameters.AddWithValue("$purpose", model.Purpose);
+        command.Parameters.AddWithValue("$name", model.Name);
+        command.Parameters.AddWithValue("$version", model.Version);
+        command.Parameters.AddWithValue("$onnx", model.OnnxRelativePath);
+        command.Parameters.AddWithValue("$labels", model.LabelsJson);
+        command.Parameters.AddWithValue("$sha", model.Sha256);
+        command.Parameters.AddWithValue("$license", model.License);
+        command.Parameters.AddWithValue("$source", model.Source);
+        command.Parameters.AddWithValue("$active", model.IsActive ? 1 : 0);
+        command.Parameters.AddWithValue("$updated", StoreTime(model.UpdatedAt));
+    }
+
+    private static ModelPackageConfiguration MapModel(SqliteDataReader reader) => new(Guid.Parse(reader.GetString(0)), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetString(5), reader.GetString(6), reader.GetString(7), reader.GetString(8), reader.GetInt64(9) != 0, ReadTime(reader.GetString(10)));
+
+    private static void ValidateNormalizedPolygon(string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Array || document.RootElement.GetArrayLength() < 3)
+                throw new ArgumentException("A detection zone must contain at least three normalized points.", nameof(json));
+            foreach (var point in document.RootElement.EnumerateArray())
+            {
+                if (point.ValueKind != JsonValueKind.Array || point.GetArrayLength() != 2 || !point[0].TryGetDouble(out var x) || !point[1].TryGetDouble(out var y) || x is < 0 or > 1 || y is < 0 or > 1)
+                    throw new ArgumentException("Every detection-zone point must be a normalized [x,y] pair.", nameof(json));
+            }
+        }
+        catch (JsonException exception)
+        {
+            throw new ArgumentException("The detection zone must be valid JSON.", nameof(json), exception);
+        }
+    }
+
+    private static string StoreTime(DateTimeOffset value) => value.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
+    private static DateTimeOffset ReadTime(string value) => DateTimeOffset.Parse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind);
+    private static void Require(string? value, string name) => ArgumentException.ThrowIfNullOrWhiteSpace(value, name);
+}

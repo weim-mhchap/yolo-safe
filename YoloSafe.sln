@@ -10,6 +10,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "YoloSafe.App", "src\\YoloSa
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "YoloSafe.Core.Tests", "tests\\YoloSafe.Core.Tests\\YoloSafe.Core.Tests.csproj", "{A71BF1DC-00D1-4B9B-AAD7-1E66B5A3C0A9}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "YoloSafe.Infrastructure.Tests", "tests\\YoloSafe.Infrastructure.Tests\\YoloSafe.Infrastructure.Tests.csproj", "{92DDBC5F-50D0-46D5-BC98-235D8ABAB473}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|x64 = Debug|x64
@@ -32,5 +34,9 @@ Global
 		{A71BF1DC-00D1-4B9B-AAD7-1E66B5A3C0A9}.Debug|x64.Build.0 = Debug|x64
 		{A71BF1DC-00D1-4B9B-AAD7-1E66B5A3C0A9}.Release|x64.ActiveCfg = Release|x64
 		{A71BF1DC-00D1-4B9B-AAD7-1E66B5A3C0A9}.Release|x64.Build.0 = Release|x64
+		{92DDBC5F-50D0-46D5-BC98-235D8ABAB473}.Debug|x64.ActiveCfg = Debug|x64
+		{92DDBC5F-50D0-46D5-BC98-235D8ABAB473}.Debug|x64.Build.0 = Debug|x64
+		{92DDBC5F-50D0-46D5-BC98-235D8ABAB473}.Release|x64.ActiveCfg = Release|x64
+		{92DDBC5F-50D0-46D5-BC98-235D8ABAB473}.Release|x64.Build.0 = Release|x64
 	EndGlobalSection
 EndGlobal
