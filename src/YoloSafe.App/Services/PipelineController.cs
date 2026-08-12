@@ -78,7 +78,7 @@ public sealed class PipelineController(
     }
 
     private void OnPreview(PreviewFrame frame) => PreviewAvailable?.Invoke(
-        new PreviewData(frame.FrameId, frame.CapturedAt, frame.Width, frame.Height, frame.BgrPixels.ToArray()));
+        new PreviewData(frame.FrameId, frame.CapturedAt, frame.Width, frame.Height, frame.BgrPixels));
 
     private void OnOverlay(PipelineOverlay overlay)
     {

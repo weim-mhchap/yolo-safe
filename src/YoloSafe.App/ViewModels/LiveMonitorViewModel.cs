@@ -13,6 +13,9 @@ public partial class LiveMonitorViewModel : ObservableObject
     private readonly IPipelineController _controller;
     private readonly IUiDispatcher _dispatcher;
     private readonly string _modelStatus;
+    private readonly object _previewGate = new();
+    private PreviewData? _latestPreview;
+    private bool _previewDispatchScheduled;
     private int _connectInProgress;
 
     [ObservableProperty] private bool isConnected;
@@ -101,16 +104,36 @@ public partial class LiveMonitorViewModel : ObservableObject
         DisconnectCommand.NotifyCanExecuteChanged();
     }
 
-    private void OnPreview(PreviewData preview) => _dispatcher.Post(() =>
+    private void OnPreview(PreviewData preview)
     {
+        lock (_previewGate)
+        {
+            _latestPreview = preview;
+            if (_previewDispatchScheduled) return;
+            _previewDispatchScheduled = true;
+        }
+        _dispatcher.Post(RenderLatestPreview);
+    }
+
+    private void RenderLatestPreview()
+    {
+        PreviewData? preview;
+        lock (_previewGate)
+        {
+            preview = _latestPreview;
+            _latestPreview = null;
+            _previewDispatchScheduled = false;
+        }
+        if (preview is null) return;
+
         var bitmap = BitmapSource.Create(preview.Width, preview.Height, 96, 96, PixelFormats.Bgr24, null,
-            preview.BgrPixels, checked(preview.Width * 3));
+            preview.BgrPixels.ToArray(), checked(preview.Width * 3));
         bitmap.Freeze();
         FrameWidth = preview.Width;
         FrameHeight = preview.Height;
         PreviewImage = bitmap;
         HasPreview = true;
-    });
+    }
 
     private void OnOverlay(OverlayData overlay) => _dispatcher.Post(() =>
     {

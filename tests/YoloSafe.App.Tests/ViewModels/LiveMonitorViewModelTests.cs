@@ -37,15 +37,40 @@ public sealed class LiveMonitorViewModelTests
         Assert.Contains("缺少", viewModel.PersistentError);
     }
 
+    [Fact]
+    public void PreviewBurst_QueuesOneUiUpdateAndRendersLatestFrame()
+    {
+        var controller = new FakePipelineController();
+        var dispatcher = new QueuedDispatcher();
+        var viewModel = new LiveMonitorViewModel(controller, dispatcher, true, "ready");
+
+        controller.RaisePreview(new PreviewData(1, DateTimeOffset.UtcNow, 1, 1, new byte[] { 1, 2, 3 }));
+        controller.RaisePreview(new PreviewData(2, DateTimeOffset.UtcNow, 1, 1, new byte[] { 4, 5, 6 }));
+        controller.RaisePreview(new PreviewData(3, DateTimeOffset.UtcNow, 1, 1, new byte[] { 7, 8, 9 }));
+
+        Assert.Single(dispatcher.Pending);
+        dispatcher.RunNext();
+        var pixels = new byte[3];
+        ((System.Windows.Media.Imaging.BitmapSource)viewModel.PreviewImage!).CopyPixels(pixels, 3, 0);
+        Assert.Equal(new byte[] { 7, 8, 9 }, pixels);
+    }
+
     private sealed class RecordingDispatcher : IUiDispatcher
     {
         public int InvocationCount { get; private set; }
         public void Post(Action action) { InvocationCount++; action(); }
     }
 
+    private sealed class QueuedDispatcher : IUiDispatcher
+    {
+        public Queue<Action> Pending { get; } = new();
+        public void Post(Action action) => Pending.Enqueue(action);
+        public void RunNext() => Pending.Dequeue()();
+    }
+
     private sealed class FakePipelineController : IPipelineController
     {
-        public event Action<PreviewData>? PreviewAvailable { add { } remove { } }
+        public event Action<PreviewData>? PreviewAvailable;
         public event Action<OverlayData>? OverlayAvailable { add { } remove { } }
         public event Action<AlarmData>? AlarmRaised { add { } remove { } }
         public event Action<RuntimeHealth>? HealthChanged;
@@ -61,5 +86,6 @@ public sealed class LiveMonitorViewModelTests
         }
         public Task StopAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
         public void RaiseHealth(RuntimeHealth health) => HealthChanged?.Invoke(health);
+        public void RaisePreview(PreviewData preview) => PreviewAvailable?.Invoke(preview);
     }
 }

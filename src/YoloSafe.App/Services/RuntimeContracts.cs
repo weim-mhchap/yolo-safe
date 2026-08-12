@@ -4,7 +4,7 @@ namespace YoloSafe.App.Services;
 
 public enum RuntimeHealthState { Healthy, Degraded, Unknown, Stopped }
 
-public sealed record PreviewData(long FrameId, DateTimeOffset CapturedAt, int Width, int Height, byte[] BgrPixels);
+public sealed record PreviewData(long FrameId, DateTimeOffset CapturedAt, int Width, int Height, ReadOnlyMemory<byte> BgrPixels);
 public sealed record OverlayBox(string Label, int? TrackId, float X, float Y, float Width, float Height, string State);
 public sealed record OverlayData(long FrameId, DateTimeOffset SourceTimestamp, IReadOnlyList<OverlayBox> Boxes);
 public sealed record AlarmData(AlarmEvent Event, string? EvidenceError);
