@@ -1,0 +1,14 @@
+.superpowers/
+
+# .NET build output
+**/bin/
+**/obj/
+
+# Local runtime data and logs
+Data/
+Logs/
+
+# IDE state
+.vs/
+*.user
+*.suo
