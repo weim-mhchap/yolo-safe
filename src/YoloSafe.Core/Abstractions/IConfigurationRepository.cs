@@ -30,21 +30,7 @@ public interface IConfigurationRepository
 
     Task<IReadOnlyList<ModelPackageConfiguration>> GetModelsAsync(string purpose, bool activeOnly, CancellationToken cancellationToken = default);
 
-    Task<IReadOnlyList<ModelPackageConfiguration>> GetModelsByImportStateAsync(string importState, CancellationToken cancellationToken = default);
-
     Task<ModelPackageConfiguration> ActivateModelAsync(Guid packageId, string changedBy, DateTimeOffset changedAt, CancellationToken cancellationToken = default);
-
-    Task<ModelPackageConfiguration?> RollbackModelAsync(
-        string purpose,
-        Guid expectedCurrentPackageId,
-        Func<ModelPackageConfiguration, CancellationToken, Task> validateCandidateAsync,
-        string changedBy,
-        DateTimeOffset changedAt,
-        CancellationToken cancellationToken = default);
-
-    Task SetModelImportStateAsync(Guid packageId, string expectedState, string newState, CancellationToken cancellationToken = default);
-
-    Task DeleteModelRegistrationAsync(Guid packageId, CancellationToken cancellationToken = default);
 
     Task<bool> DeleteModelAsync(Guid packageId, string changedBy, DateTimeOffset changedAt, CancellationToken cancellationToken = default);
 
