@@ -53,6 +53,21 @@ public sealed class HeadCoverageStrategyTests
     }
 
     [Fact]
+    public void OtherTrackedPersonsHelmet_DoesNotClearCurrentPersonsUncoveredHead()
+    {
+        var firstPerson = Person(7);
+        var secondPerson = new TrackedPerson(11, Detection("person", .50f, .10f, .30f, .80f), DateTimeOffset.UnixEpoch);
+
+        var evidence = _strategy.Evaluate(Context(firstPerson, [
+            Detection("head", .28f, .15f, .16f, .16f),
+            Detection("head", .58f, .15f, .16f, .16f),
+            Detection("helmet", .58f, .15f, .16f, .16f)
+        ], trackedPeople: [firstPerson, secondPerson]));
+
+        Assert.Equal(EvidenceState.Candidate, evidence.State);
+    }
+
+    [Fact]
     public void ReliableHeadWithAssignedHelmet_ReturnsClear()
     {
         var evidence = _strategy.Evaluate(Context(Person(7), [

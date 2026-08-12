@@ -42,7 +42,8 @@ public sealed class HeadCoverageStrategy : IBehaviorStrategy
         }
 
         var head = headAssignments[0];
-        var helmet = associations.HelmetAssignments.FirstOrDefault();
+        var helmet = associations.HelmetAssignments
+            .FirstOrDefault(assignment => assignment.TrackId == context.Person.TrackId);
         return helmet is null
             ? new BehaviorEvidence(EvidenceState.Candidate, head.Detection.Confidence, context.Profile.StrategyType, "Reliable head has no matching helmet.")
             : Clear(context, helmet.Detection.Confidence);
