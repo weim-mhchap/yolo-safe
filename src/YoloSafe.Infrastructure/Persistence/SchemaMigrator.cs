@@ -7,6 +7,7 @@ public sealed class SchemaMigrator
 {
     private const int InitialSchemaVersion = 1;
     private const int ModelValidationStatusSchemaVersion = 2;
+    private const int RecoverableModelImportSchemaVersion = 3;
     private readonly SqliteDatabase _database;
 
     public SchemaMigrator(SqliteDatabase database) => _database = database ?? throw new ArgumentNullException(nameof(database));
@@ -39,6 +40,28 @@ public sealed class SchemaMigrator
             await RecordVersionAsync(connection, transaction, ModelValidationStatusSchemaVersion, cancellationToken).ConfigureAwait(false);
             await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         }
+
+        if (!await IsVersionAppliedAsync(connection, RecoverableModelImportSchemaVersion, cancellationToken).ConfigureAwait(false))
+        {
+            await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+            await ExecuteAsync(connection, transaction, @"
+ALTER TABLE ModelPackages ADD COLUMN ManifestJson TEXT NOT NULL DEFAULT '{}';
+ALTER TABLE ModelPackages ADD COLUMN ImportState TEXT NOT NULL DEFAULT 'Ready';
+CREATE TABLE ModelActivationHistory (
+    Sequence INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    Purpose TEXT NOT NULL,
+    PreviousPackageId TEXT NULL,
+    NewPackageId TEXT NOT NULL,
+    Action TEXT NOT NULL,
+    ChangedBy TEXT NOT NULL,
+    ChangedAt TEXT NOT NULL,
+    FOREIGN KEY (PreviousPackageId) REFERENCES ModelPackages(PackageId),
+    FOREIGN KEY (NewPackageId) REFERENCES ModelPackages(PackageId));
+CREATE INDEX IX_ModelActivationHistory_PurposeSequence ON ModelActivationHistory(Purpose, Sequence DESC);", cancellationToken).ConfigureAwait(false);
+            await RecordVersionAsync(connection, transaction, RecoverableModelImportSchemaVersion, cancellationToken).ConfigureAwait(false);
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
     }
 
     private static async Task ApplyInitialSchemaAsync(SqliteConnection connection, CancellationToken cancellationToken)

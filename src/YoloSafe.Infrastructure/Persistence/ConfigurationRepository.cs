@@ -9,6 +9,7 @@ namespace YoloSafe.Infrastructure.Persistence;
 public sealed class ConfigurationRepository : IConfigurationRepository
 {
     private const string RedactedValue = "***CHANGED***";
+    private const string ModelColumns = "PackageId, Purpose, Name, Version, OnnxRelativePath, LabelsJson, Sha256, License, Source, IsActive, UpdatedAt, ValidationStatus, ManifestJson, ImportState";
     private static readonly JsonSerializerOptions SerializerOptions = new() { PropertyNameCaseInsensitive = true };
     private readonly SqliteDatabase _database;
 
@@ -159,9 +160,9 @@ ON CONFLICT(ViolationType) DO UPDATE SET StrategyType = excluded.StrategyType, C
 
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = @"INSERT INTO ModelPackages (PackageId, Purpose, Name, Version, OnnxRelativePath, LabelsJson, Sha256, License, Source, IsActive, UpdatedAt, ValidationStatus)
-VALUES ($id, $purpose, $name, $version, $onnx, $labels, $sha, $license, $source, $active, $updated, $validationStatus)
-ON CONFLICT(PackageId) DO UPDATE SET Purpose = excluded.Purpose, Name = excluded.Name, Version = excluded.Version, OnnxRelativePath = excluded.OnnxRelativePath, LabelsJson = excluded.LabelsJson, Sha256 = excluded.Sha256, License = excluded.License, Source = excluded.Source, IsActive = excluded.IsActive, UpdatedAt = excluded.UpdatedAt, ValidationStatus = excluded.ValidationStatus;";
+        command.CommandText = @"INSERT INTO ModelPackages (PackageId, Purpose, Name, Version, OnnxRelativePath, LabelsJson, Sha256, License, Source, IsActive, UpdatedAt, ValidationStatus, ManifestJson, ImportState)
+VALUES ($id, $purpose, $name, $version, $onnx, $labels, $sha, $license, $source, $active, $updated, $validationStatus, $manifestJson, $importState)
+ON CONFLICT(PackageId) DO UPDATE SET Purpose = excluded.Purpose, Name = excluded.Name, Version = excluded.Version, OnnxRelativePath = excluded.OnnxRelativePath, LabelsJson = excluded.LabelsJson, Sha256 = excluded.Sha256, License = excluded.License, Source = excluded.Source, IsActive = excluded.IsActive, UpdatedAt = excluded.UpdatedAt, ValidationStatus = excluded.ValidationStatus, ManifestJson = excluded.ManifestJson, ImportState = excluded.ImportState;";
         AddModelParameters(command, model);
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -178,7 +179,7 @@ ON CONFLICT(PackageId) DO UPDATE SET Purpose = excluded.Purpose, Name = excluded
     {
         await using var connection = await _database.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT PackageId, Purpose, Name, Version, OnnxRelativePath, LabelsJson, Sha256, License, Source, IsActive, UpdatedAt, ValidationStatus FROM ModelPackages WHERE PackageId = $id;";
+        command.CommandText = $"SELECT {ModelColumns} FROM ModelPackages WHERE PackageId = $id;";
         command.Parameters.AddWithValue("$id", packageId.ToString("D"));
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         return await reader.ReadAsync(cancellationToken).ConfigureAwait(false) ? MapModel(reader) : null;
@@ -189,8 +190,22 @@ ON CONFLICT(PackageId) DO UPDATE SET Purpose = excluded.Purpose, Name = excluded
         Require(purpose, nameof(purpose));
         await using var connection = await _database.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT PackageId, Purpose, Name, Version, OnnxRelativePath, LabelsJson, Sha256, License, Source, IsActive, UpdatedAt, ValidationStatus FROM ModelPackages WHERE Purpose = $purpose" + (activeOnly ? " AND IsActive = 1" : string.Empty) + " ORDER BY UpdatedAt DESC, PackageId DESC;";
+        command.CommandText = $"SELECT {ModelColumns} FROM ModelPackages WHERE Purpose = $purpose" + (activeOnly ? " AND IsActive = 1" : string.Empty) + " ORDER BY UpdatedAt DESC, PackageId DESC;";
         command.Parameters.AddWithValue("$purpose", purpose);
+        var models = new List<ModelPackageConfiguration>();
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
+            models.Add(MapModel(reader));
+        return models.AsReadOnly();
+    }
+
+    public async Task<IReadOnlyList<ModelPackageConfiguration>> GetModelsByImportStateAsync(string importState, CancellationToken cancellationToken = default)
+    {
+        Require(importState, nameof(importState));
+        await using var connection = await _database.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT {ModelColumns} FROM ModelPackages WHERE ImportState = $state ORDER BY PackageId;";
+        command.Parameters.AddWithValue("$state", importState);
         var models = new List<ModelPackageConfiguration>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
@@ -202,9 +217,11 @@ ON CONFLICT(PackageId) DO UPDATE SET Purpose = excluded.Purpose, Name = excluded
     {
         Require(changedBy, nameof(changedBy));
         await using var connection = await _database.OpenAsync(cancellationToken).ConfigureAwait(false);
-        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = connection.BeginTransaction(deferred: false);
         var target = await GetModelAsync(connection, transaction, packageId, cancellationToken).ConfigureAwait(false)
             ?? throw new KeyNotFoundException($"Model package '{packageId:D}' is not registered.");
+        if (!string.Equals(target.ImportState, "Ready", StringComparison.Ordinal))
+            throw new InvalidOperationException("Only a fully reconciled Ready model package can be activated.");
         var previous = await GetActiveModelAsync(connection, transaction, target.Purpose, cancellationToken).ConfigureAwait(false);
 
         if (previous?.PackageId == packageId)
@@ -240,8 +257,106 @@ ON CONFLICT(PackageId) DO UPDATE SET Purpose = excluded.Purpose, Name = excluded
             changedAt,
             sensitive: false,
             cancellationToken).ConfigureAwait(false);
+        await InsertActivationHistoryAsync(connection, transaction, target.Purpose, previous?.PackageId, packageId, "Activate", changedBy, changedAt, cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         return target with { IsActive = true, UpdatedAt = changedAt };
+    }
+
+    public async Task<ModelPackageConfiguration?> RollbackModelAsync(
+        string purpose,
+        Guid expectedCurrentPackageId,
+        Func<ModelPackageConfiguration, CancellationToken, Task> validateCandidateAsync,
+        string changedBy,
+        DateTimeOffset changedAt,
+        CancellationToken cancellationToken = default)
+    {
+        Require(purpose, nameof(purpose));
+        Require(changedBy, nameof(changedBy));
+        ArgumentNullException.ThrowIfNull(validateCandidateAsync);
+        await using var connection = await _database.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = connection.BeginTransaction(deferred: false);
+        var current = await GetActiveModelAsync(connection, transaction, purpose, cancellationToken).ConfigureAwait(false);
+        if (current is null)
+        {
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            return null;
+        }
+        if (current.PackageId != expectedCurrentPackageId)
+            throw new InvalidOperationException("The active model changed before rollback acquired the transaction.");
+
+        Guid? previousId;
+        await using (var history = connection.CreateCommand())
+        {
+            history.Transaction = transaction;
+            history.CommandText = @"SELECT PreviousPackageId FROM ModelActivationHistory
+WHERE Purpose = $purpose AND NewPackageId = $current AND PreviousPackageId IS NOT NULL
+ORDER BY Sequence DESC LIMIT 1;";
+            history.Parameters.AddWithValue("$purpose", purpose);
+            history.Parameters.AddWithValue("$current", current.PackageId.ToString("D"));
+            var value = await history.ExecuteScalarAsync(cancellationToken).ConfigureAwait(false);
+            previousId = value is string text && Guid.TryParse(text, out var parsed) ? parsed : null;
+        }
+
+        if (!previousId.HasValue)
+        {
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            return null;
+        }
+
+        var previous = await GetModelAsync(connection, transaction, previousId.Value, cancellationToken).ConfigureAwait(false)
+            ?? throw new InvalidDataException("Activation history references a missing model package.");
+        if (!string.Equals(previous.Purpose, purpose, StringComparison.Ordinal) || !string.Equals(previous.ImportState, "Ready", StringComparison.Ordinal))
+            throw new InvalidDataException("Activation history references an ineligible model package.");
+
+        await validateCandidateAsync(previous, cancellationToken).ConfigureAwait(false);
+
+        await using (var deactivate = connection.CreateCommand())
+        {
+            deactivate.Transaction = transaction;
+            deactivate.CommandText = "UPDATE ModelPackages SET IsActive = 0 WHERE PackageId = $current AND Purpose = $purpose AND IsActive = 1;";
+            deactivate.Parameters.AddWithValue("$current", current.PackageId.ToString("D"));
+            deactivate.Parameters.AddWithValue("$purpose", purpose);
+            if (await deactivate.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) != 1)
+                throw new InvalidOperationException("The active model changed during rollback.");
+        }
+
+        await using (var activate = connection.CreateCommand())
+        {
+            activate.Transaction = transaction;
+            activate.CommandText = "UPDATE ModelPackages SET IsActive = 1, UpdatedAt = $updated WHERE PackageId = $id AND ImportState = 'Ready';";
+            activate.Parameters.AddWithValue("$updated", StoreTime(changedAt));
+            activate.Parameters.AddWithValue("$id", previous.PackageId.ToString("D"));
+            if (await activate.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) != 1)
+                throw new InvalidOperationException("The rollback target is no longer eligible.");
+        }
+
+        await InsertAuditAsync(connection, transaction, $"model-package.{purpose}.active", current.PackageId.ToString("D"), previous.PackageId.ToString("D"), changedBy, changedAt, false, cancellationToken).ConfigureAwait(false);
+        await InsertActivationHistoryAsync(connection, transaction, purpose, current.PackageId, previous.PackageId, "Rollback", changedBy, changedAt, cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return previous with { IsActive = true, UpdatedAt = changedAt };
+    }
+
+    public async Task SetModelImportStateAsync(Guid packageId, string expectedState, string newState, CancellationToken cancellationToken = default)
+    {
+        Require(expectedState, nameof(expectedState));
+        Require(newState, nameof(newState));
+        await using var connection = await _database.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE ModelPackages SET ImportState = $newState WHERE PackageId = $id AND ImportState = $expectedState;";
+        command.Parameters.AddWithValue("$newState", newState);
+        command.Parameters.AddWithValue("$id", packageId.ToString("D"));
+        command.Parameters.AddWithValue("$expectedState", expectedState);
+        if (await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false) != 1)
+            throw new InvalidOperationException("The model import state changed concurrently.");
+    }
+
+    public async Task DeleteModelRegistrationAsync(Guid packageId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await _database.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM ModelPackages WHERE PackageId = $id AND IsActive = 0;";
+        command.Parameters.AddWithValue("$id", packageId.ToString("D"));
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
     public Task<bool> DeleteModelAsync(Guid packageId, string changedBy, DateTimeOffset changedAt, CancellationToken cancellationToken = default) =>
@@ -318,19 +433,23 @@ ON CONFLICT(PackageId) DO UPDATE SET Purpose = excluded.Purpose, Name = excluded
         command.Parameters.AddWithValue("$active", model.IsActive ? 1 : 0);
         command.Parameters.AddWithValue("$updated", StoreTime(model.UpdatedAt));
         command.Parameters.AddWithValue("$validationStatus", model.ValidationStatus);
+        command.Parameters.AddWithValue("$manifestJson", model.ManifestJson);
+        command.Parameters.AddWithValue("$importState", model.ImportState);
     }
 
     private static ModelPackageConfiguration MapModel(SqliteDataReader reader) =>
         new ModelPackageConfiguration(Guid.Parse(reader.GetString(0)), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetString(5), reader.GetString(6), reader.GetString(7), reader.GetString(8), reader.GetInt64(9) != 0, ReadTime(reader.GetString(10)))
         {
-            ValidationStatus = reader.GetString(11)
+            ValidationStatus = reader.GetString(11),
+            ManifestJson = reader.GetString(12),
+            ImportState = reader.GetString(13)
         };
 
     private static async Task<ModelPackageConfiguration?> GetModelAsync(SqliteConnection connection, SqliteTransaction transaction, Guid packageId, CancellationToken cancellationToken)
     {
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "SELECT PackageId, Purpose, Name, Version, OnnxRelativePath, LabelsJson, Sha256, License, Source, IsActive, UpdatedAt, ValidationStatus FROM ModelPackages WHERE PackageId = $id;";
+        command.CommandText = $"SELECT {ModelColumns} FROM ModelPackages WHERE PackageId = $id;";
         command.Parameters.AddWithValue("$id", packageId.ToString("D"));
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         return await reader.ReadAsync(cancellationToken).ConfigureAwait(false) ? MapModel(reader) : null;
@@ -340,10 +459,25 @@ ON CONFLICT(PackageId) DO UPDATE SET Purpose = excluded.Purpose, Name = excluded
     {
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "SELECT PackageId, Purpose, Name, Version, OnnxRelativePath, LabelsJson, Sha256, License, Source, IsActive, UpdatedAt, ValidationStatus FROM ModelPackages WHERE Purpose = $purpose AND IsActive = 1;";
+        command.CommandText = $"SELECT {ModelColumns} FROM ModelPackages WHERE Purpose = $purpose AND IsActive = 1;";
         command.Parameters.AddWithValue("$purpose", purpose);
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         return await reader.ReadAsync(cancellationToken).ConfigureAwait(false) ? MapModel(reader) : null;
+    }
+
+    private static async Task InsertActivationHistoryAsync(SqliteConnection connection, SqliteTransaction transaction, string purpose, Guid? previousPackageId, Guid newPackageId, string action, string changedBy, DateTimeOffset changedAt, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = @"INSERT INTO ModelActivationHistory (Purpose, PreviousPackageId, NewPackageId, Action, ChangedBy, ChangedAt)
+VALUES ($purpose, $previous, $new, $action, $by, $at);";
+        command.Parameters.AddWithValue("$purpose", purpose);
+        command.Parameters.AddWithValue("$previous", (object?)previousPackageId?.ToString("D") ?? DBNull.Value);
+        command.Parameters.AddWithValue("$new", newPackageId.ToString("D"));
+        command.Parameters.AddWithValue("$action", action);
+        command.Parameters.AddWithValue("$by", changedBy);
+        command.Parameters.AddWithValue("$at", StoreTime(changedAt));
+        await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private static void ValidateNormalizedPolygon(string json)

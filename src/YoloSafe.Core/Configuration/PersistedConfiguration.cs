@@ -36,6 +36,12 @@ public sealed record ModelPackageConfiguration(
 {
     /// <summary>BaselineOnly packages are not approved for production use.</summary>
     public string ValidationStatus { get; init; } = "BaselineOnly";
+
+    /// <summary>Canonical reviewed manifest, including decoder and tensor contracts.</summary>
+    public string ManifestJson { get; init; } = "{}";
+
+    /// <summary>Pending imports are never eligible for activation until reconciled to Ready.</summary>
+    public string ImportState { get; init; } = "Ready";
 }
 
 /// <summary>Auditable configuration or operator action. Sensitive values are already redacted.</summary>
