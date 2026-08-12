@@ -1,0 +1,36 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "YoloSafe.Core", "src\\YoloSafe.Core\\YoloSafe.Core.csproj", "{3B3B0B94-0A72-4F56-A419-B183ED4C2C12}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "YoloSafe.Infrastructure", "src\\YoloSafe.Infrastructure\\YoloSafe.Infrastructure.csproj", "{2F71F278-3174-4728-88FA-645C8FD02E38}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "YoloSafe.App", "src\\YoloSafe.App\\YoloSafe.App.csproj", "{73943D5E-8D32-427B-812B-887862C396BB}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "YoloSafe.Core.Tests", "tests\\YoloSafe.Core.Tests\\YoloSafe.Core.Tests.csproj", "{A71BF1DC-00D1-4B9B-AAD7-1E66B5A3C0A9}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|x64 = Debug|x64
+		Release|x64 = Release|x64
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{3B3B0B94-0A72-4F56-A419-B183ED4C2C12}.Debug|x64.ActiveCfg = Debug|x64
+		{3B3B0B94-0A72-4F56-A419-B183ED4C2C12}.Debug|x64.Build.0 = Debug|x64
+		{3B3B0B94-0A72-4F56-A419-B183ED4C2C12}.Release|x64.ActiveCfg = Release|x64
+		{3B3B0B94-0A72-4F56-A419-B183ED4C2C12}.Release|x64.Build.0 = Release|x64
+		{2F71F278-3174-4728-88FA-645C8FD02E38}.Debug|x64.ActiveCfg = Debug|x64
+		{2F71F278-3174-4728-88FA-645C8FD02E38}.Debug|x64.Build.0 = Debug|x64
+		{2F71F278-3174-4728-88FA-645C8FD02E38}.Release|x64.ActiveCfg = Release|x64
+		{2F71F278-3174-4728-88FA-645C8FD02E38}.Release|x64.Build.0 = Release|x64
+		{73943D5E-8D32-427B-812B-887862C396BB}.Debug|x64.ActiveCfg = Debug|x64
+		{73943D5E-8D32-427B-812B-887862C396BB}.Debug|x64.Build.0 = Debug|x64
+		{73943D5E-8D32-427B-812B-887862C396BB}.Release|x64.ActiveCfg = Release|x64
+		{73943D5E-8D32-427B-812B-887862C396BB}.Release|x64.Build.0 = Release|x64
+		{A71BF1DC-00D1-4B9B-AAD7-1E66B5A3C0A9}.Debug|x64.ActiveCfg = Debug|x64
+		{A71BF1DC-00D1-4B9B-AAD7-1E66B5A3C0A9}.Debug|x64.Build.0 = Debug|x64
+		{A71BF1DC-00D1-4B9B-AAD7-1E66B5A3C0A9}.Release|x64.ActiveCfg = Release|x64
+		{A71BF1DC-00D1-4B9B-AAD7-1E66B5A3C0A9}.Release|x64.Build.0 = Release|x64
+	EndGlobalSection
+EndGlobal

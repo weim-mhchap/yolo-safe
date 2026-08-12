@@ -4,6 +4,9 @@
 # .NET build output
 **/bin/
 **/obj/
+TestResults/
+coverage/
+*.trx
 
 # Local runtime data and logs
 Data/
