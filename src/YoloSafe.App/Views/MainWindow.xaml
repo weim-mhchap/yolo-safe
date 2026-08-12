@@ -37,7 +37,7 @@
                 </Grid.ColumnDefinitions>
                 <StackPanel>
                     <TextBlock Margin="8" FontWeight="SemiBold" Text="实时监控" />
-                    <TextBlock Margin="8" Foreground="{StaticResource TextSecondary}" Text="告警历史" />
+                    <TextBlock Margin="8" Foreground="{StaticResource TextSecondary}" Text="报警历史" />
                     <TextBlock Margin="8" Foreground="{StaticResource TextSecondary}" Text="系统设置" />
                 </StackPanel>
                 <TextBlock
