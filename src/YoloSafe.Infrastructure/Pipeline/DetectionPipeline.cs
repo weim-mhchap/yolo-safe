@@ -1,0 +1,488 @@
+using System.Diagnostics;
+using System.Text.Json;
+using System.Threading.Channels;
+using YoloSafe.Core.Abstractions;
+using YoloSafe.Core.Configuration;
+using YoloSafe.Core.Geometry;
+using YoloSafe.Core.Models;
+using YoloSafe.Core.Services;
+using YoloSafe.Infrastructure.Alerts;
+using YoloSafe.Infrastructure.Inference;
+using YoloSafe.Infrastructure.Storage;
+using YoloSafe.Infrastructure.Video;
+
+namespace YoloSafe.Infrastructure.Pipeline;
+
+public sealed record PipelineModelSnapshot(string Purpose, string Name, string Version, string Sha256);
+
+public sealed record DetectionPipelineOptions(
+    string VideoSourceId,
+    NormalizedPolygon DetectionZone,
+    IReadOnlyList<StrategyProfile> StrategyProfiles,
+    IReadOnlyList<PipelineModelSnapshot> ModelSnapshots,
+    TimeSpan OverlayFreshness)
+{
+    public DetectionPipelineOptions Validate()
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(VideoSourceId);
+        ArgumentNullException.ThrowIfNull(DetectionZone);
+        ArgumentNullException.ThrowIfNull(StrategyProfiles);
+        ArgumentNullException.ThrowIfNull(ModelSnapshots);
+        if (OverlayFreshness < TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(OverlayFreshness));
+        return this;
+    }
+}
+
+public sealed record PreviewFrame(
+    long FrameId,
+    DateTimeOffset SourceTimestamp,
+    DateTimeOffset CapturedAt,
+    int Width,
+    int Height,
+    ReadOnlyMemory<byte> BgrPixels);
+
+public sealed record PipelineOverlay(
+    long FrameId,
+    DateTimeOffset SourceTimestamp,
+    IReadOnlyList<Detection> Detections,
+    IReadOnlyList<TrackedPerson> TrackedPeople,
+    IReadOnlyDictionary<string, BehaviorEvidence> EvidenceByTrackAndViolation);
+
+public sealed record PipelineAlarm(AlarmEvent Event, string? EvidenceError);
+
+public enum PipelineHealthState
+{
+    Healthy,
+    Degraded,
+    Unknown,
+    Stopped
+}
+
+public sealed record PipelineHealth(string Component, PipelineHealthState State, string Detail);
+
+/// <summary>
+/// Capacity-one, sequential two-model detection loop. External video, storage and sound resources are injectable.
+/// </summary>
+public sealed class DetectionPipeline : IAsyncDisposable
+{
+    private readonly IVideoSource _videoSource;
+    private readonly LatestFrameBuffer _frameBuffer;
+    private readonly IDetectionModel<RgbImageFrame> _phoneModel;
+    private readonly IDetectionModel<RgbImageFrame> _helmetModel;
+    private readonly IObjectTracker _tracker;
+    private readonly AlarmStateMachine _stateMachine;
+    private readonly IReadOnlyDictionary<string, IBehaviorStrategy> _strategies;
+    private readonly IAlarmRepository _alarmRepository;
+    private readonly ISnapshotStore _snapshotStore;
+    private readonly IAlarmSink _alarmSink;
+    private readonly DetectionPipelineOptions _options;
+    private readonly IClock _clock;
+    private readonly object _lifecycleGate = new();
+    private readonly object _stateGate = new();
+    private readonly Dictionary<AlarmKey, Guid> _activeEvents = [];
+    private int[] _lastTrackIds = [];
+    private CancellationTokenSource? _runCancellation;
+    private Task? _pumpTask;
+    private Task? _workerTask;
+    private Task _completion = Task.CompletedTask;
+    private bool _started;
+    private bool _stopped;
+    private bool _resourcesDisposed;
+
+    public DetectionPipeline(
+        IVideoSource videoSource,
+        LatestFrameBuffer frameBuffer,
+        IDetectionModel<RgbImageFrame> phoneModel,
+        IDetectionModel<RgbImageFrame> helmetModel,
+        IObjectTracker tracker,
+        AlarmStateMachine stateMachine,
+        IEnumerable<IBehaviorStrategy> strategies,
+        IAlarmRepository alarmRepository,
+        ISnapshotStore snapshotStore,
+        IAlarmSink alarmSink,
+        DetectionPipelineOptions options,
+        IClock? clock = null)
+    {
+        _videoSource = videoSource ?? throw new ArgumentNullException(nameof(videoSource));
+        _frameBuffer = frameBuffer ?? throw new ArgumentNullException(nameof(frameBuffer));
+        _phoneModel = phoneModel ?? throw new ArgumentNullException(nameof(phoneModel));
+        _helmetModel = helmetModel ?? throw new ArgumentNullException(nameof(helmetModel));
+        _tracker = tracker ?? throw new ArgumentNullException(nameof(tracker));
+        _stateMachine = stateMachine ?? throw new ArgumentNullException(nameof(stateMachine));
+        ArgumentNullException.ThrowIfNull(strategies);
+        _strategies = strategies.ToDictionary(strategy => strategy.StrategyType, StringComparer.OrdinalIgnoreCase);
+        _alarmRepository = alarmRepository ?? throw new ArgumentNullException(nameof(alarmRepository));
+        _snapshotStore = snapshotStore ?? throw new ArgumentNullException(nameof(snapshotStore));
+        _alarmSink = alarmSink ?? throw new ArgumentNullException(nameof(alarmSink));
+        _options = (options ?? throw new ArgumentNullException(nameof(options))).Validate();
+        _clock = clock ?? SystemClock.Instance;
+    }
+
+    public event Action<PreviewFrame>? PreviewAvailable;
+
+    public event Action<PipelineOverlay>? OverlayAvailable;
+
+    public event Action<PipelineAlarm>? AlarmRaised;
+
+    public event Action<PipelineHealth>? HealthChanged;
+
+    public event Action<PipelineMetrics>? MetricsChanged;
+
+    public PipelineMetrics Metrics { get; } = new();
+
+    public Task Completion
+    {
+        get
+        {
+            lock (_lifecycleGate) return _completion;
+        }
+    }
+
+    public async Task StartAsync(CancellationToken cancellationToken = default)
+    {
+        lock (_lifecycleGate)
+        {
+            if (_started) throw new InvalidOperationException("The detection pipeline is already started.");
+            if (_stopped) throw new InvalidOperationException("A stopped detection pipeline cannot be restarted.");
+            _started = true;
+            _runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            _videoSource.StatusChanged += OnVideoStatusChanged;
+        }
+
+        try
+        {
+            await _videoSource.StartAsync(cancellationToken).ConfigureAwait(false);
+            var runToken = _runCancellation.Token;
+            _workerTask = Task.Run(() => InferenceLoopAsync(runToken), CancellationToken.None);
+            _pumpTask = Task.Run(() => PumpFramesAsync(runToken), CancellationToken.None);
+            lock (_lifecycleGate) _completion = CompleteRunAsync(_pumpTask, _workerTask);
+            PublishHealth("Pipeline", PipelineHealthState.Healthy, "Detection pipeline started.");
+        }
+        catch
+        {
+            lock (_lifecycleGate) _started = false;
+            _videoSource.StatusChanged -= OnVideoStatusChanged;
+            _runCancellation.Dispose();
+            _runCancellation = null;
+            throw;
+        }
+    }
+
+    public async Task StopAsync(CancellationToken cancellationToken = default)
+    {
+        Task? pump;
+        Task? worker;
+        CancellationTokenSource? runCancellation;
+        lock (_lifecycleGate)
+        {
+            if (_stopped) return;
+            _stopped = true;
+            pump = _pumpTask;
+            worker = _workerTask;
+            runCancellation = _runCancellation;
+        }
+
+        _videoSource.StatusChanged -= OnVideoStatusChanged;
+        await _videoSource.StopAsync(cancellationToken).ConfigureAwait(false);
+        if (pump is not null) await IgnoreRunCancellationAsync(pump, runCancellation).ConfigureAwait(false);
+
+        _frameBuffer.Complete();
+        runCancellation?.Cancel();
+        if (worker is not null) await IgnoreRunCancellationAsync(worker, runCancellation).ConfigureAwait(false);
+
+        await DisposeOwnedResourcesAsync().ConfigureAwait(false);
+        PublishHealth("Pipeline", PipelineHealthState.Stopped, "Detection pipeline stopped.");
+    }
+
+    public async ValueTask DisposeAsync() => await StopAsync().ConfigureAwait(false);
+
+    private async Task PumpFramesAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await foreach (var frame in _videoSource.Frames(cancellationToken).ConfigureAwait(false))
+            {
+                var preview = new PreviewFrame(
+                    frame.Id,
+                    frame.SourceTimestamp,
+                    frame.CapturedAt,
+                    frame.Width,
+                    frame.Height,
+                    frame.CopyBgrPixels());
+                Metrics.RecordPreview();
+                PreviewAvailable?.Invoke(preview);
+                _frameBuffer.Publish(frame);
+                UpdateBackpressureMetrics();
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            _frameBuffer.Complete();
+        }
+    }
+
+    private async Task InferenceLoopAsync(CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            VideoFrame frame;
+            try
+            {
+                frame = await _frameBuffer.ReadLatestAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (ChannelClosedException)
+            {
+                break;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                break;
+            }
+
+            using (frame)
+            {
+                await ProcessFrameAsync(frame, cancellationToken).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task ProcessFrameAsync(VideoFrame frame, CancellationToken cancellationToken)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        try
+        {
+            var rgb = frame.ToRgbImageFrame();
+            var phoneDetections = await _phoneModel.DetectAsync(rgb, cancellationToken).ConfigureAwait(false);
+            var helmetDetections = await _helmetModel.DetectAsync(rgb, cancellationToken).ConfigureAwait(false);
+            var detections = phoneDetections.Concat(helmetDetections).ToArray();
+            var people = phoneDetections
+                .Where(detection => string.Equals(detection.Label, "person", StringComparison.OrdinalIgnoreCase))
+                .ToArray();
+
+            IReadOnlyList<TrackedPerson> trackedPeople;
+            List<(AlarmTransition Transition, StrategyProfile Profile)> transitions = [];
+            var evidence = new Dictionary<string, BehaviorEvidence>(StringComparer.Ordinal);
+            lock (_stateGate)
+            {
+                trackedPeople = _tracker.Update(people, frame.SourceTimestamp);
+                _stateMachine.ExpireTracks(_tracker.ExpiredTrackIds);
+                _lastTrackIds = trackedPeople.Select(person => person.TrackId).Distinct().ToArray();
+
+                foreach (var person in trackedPeople)
+                foreach (var profile in _options.StrategyProfiles)
+                {
+                    var result = Evaluate(person, trackedPeople, detections, profile, frame.SourceTimestamp);
+                    evidence[$"{person.TrackId}:{profile.ViolationType}"] = result;
+                    var transition = _stateMachine.Update(person.TrackId, profile.ViolationType, result, profile, frame.SourceTimestamp);
+                    if (transition is not null) transitions.Add((transition, profile));
+                }
+            }
+
+            foreach (var item in transitions)
+            {
+                await ApplyTransitionAsync(item.Transition, item.Profile, frame, cancellationToken).ConfigureAwait(false);
+            }
+
+            var age = _clock.UtcNow - frame.CapturedAt;
+            if (age < TimeSpan.Zero) age = TimeSpan.Zero;
+            Metrics.EndToEndAge = age;
+            if (age <= _options.OverlayFreshness)
+            {
+                OverlayAvailable?.Invoke(new PipelineOverlay(
+                    frame.Id,
+                    frame.SourceTimestamp,
+                    Array.AsReadOnly(detections),
+                    Array.AsReadOnly(trackedPeople.ToArray()),
+                    new System.Collections.ObjectModel.ReadOnlyDictionary<string, BehaviorEvidence>(evidence)));
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            PublishHealth("Inference", PipelineHealthState.Unknown, $"Frame inference failed ({exception.GetType().Name}).");
+        }
+        finally
+        {
+            stopwatch.Stop();
+            Metrics.RecordInference(stopwatch.Elapsed);
+            UpdateBackpressureMetrics();
+            MetricsChanged?.Invoke(Metrics);
+        }
+    }
+
+    private BehaviorEvidence Evaluate(
+        TrackedPerson person,
+        IReadOnlyList<TrackedPerson> trackedPeople,
+        IReadOnlyList<Detection> detections,
+        StrategyProfile profile,
+        DateTimeOffset observedAt)
+    {
+        if (!_strategies.TryGetValue(profile.StrategyType, out var strategy))
+        {
+            PublishHealth("Strategy", PipelineHealthState.Degraded, $"Strategy '{profile.StrategyType}' is unavailable.");
+            return new BehaviorEvidence(EvidenceState.Unknown, 0, profile.StrategyType, "Configured strategy is unavailable.");
+        }
+
+        return strategy.Evaluate(new BehaviorContext(
+            person,
+            detections,
+            _options.DetectionZone,
+            profile,
+            observedAt,
+            trackedPeople));
+    }
+
+    private async Task ApplyTransitionAsync(
+        AlarmTransition transition,
+        StrategyProfile profile,
+        VideoFrame frame,
+        CancellationToken cancellationToken)
+    {
+        var key = new AlarmKey(transition.TrackId, transition.ViolationType);
+        if (transition.Kind == AlarmTransitionKind.Ended)
+        {
+            if (_activeEvents.Remove(key, out var activeEventId) && transition.EndedAt is { } endedAt)
+            {
+                try
+                {
+                    await _alarmRepository.UpdateEndAsync(activeEventId, endedAt, transition.MaximumConfidence, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception exception)
+                {
+                    PublishHealth("Database", PipelineHealthState.Degraded, $"Alarm end update failed ({exception.GetType().Name}).");
+                }
+            }
+            return;
+        }
+
+        var eventId = Guid.NewGuid();
+        SnapshotSaveResult snapshot;
+        try
+        {
+            snapshot = await _snapshotStore.SaveAsync(frame, eventId, transition.TriggeredAt, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            snapshot = SnapshotSaveResult.Failure($"Snapshot save failed ({exception.GetType().Name}).");
+        }
+
+        if (!snapshot.Succeeded)
+        {
+            PublishHealth("Storage", PipelineHealthState.Degraded, snapshot.Error ?? "Snapshot save failed.");
+        }
+
+        var alarmEvent = new AlarmEvent(
+            eventId,
+            _options.VideoSourceId,
+            transition.TrackId,
+            transition.ViolationType,
+            transition.FirstSeenAt,
+            transition.TriggeredAt,
+            null,
+            transition.MaximumConfidence,
+            JsonSerializer.Serialize(profile),
+            JsonSerializer.Serialize(_options.ModelSnapshots),
+            snapshot.RelativePath,
+            snapshot.Succeeded);
+        var pipelineAlarm = new PipelineAlarm(alarmEvent, snapshot.Error);
+
+        try
+        {
+            await _alarmRepository.InsertAsync(alarmEvent, cancellationToken).ConfigureAwait(false);
+            _activeEvents[key] = eventId;
+        }
+        catch (Exception exception)
+        {
+            PublishHealth("Database", PipelineHealthState.Degraded, $"Alarm persistence failed ({exception.GetType().Name}).");
+        }
+
+        try
+        {
+            await _alarmSink.PublishAsync(pipelineAlarm, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception)
+        {
+            PublishHealth("Sound", PipelineHealthState.Degraded, $"Alarm sound failed ({exception.GetType().Name}).");
+        }
+
+        AlarmRaised?.Invoke(pipelineAlarm);
+    }
+
+    private void OnVideoStatusChanged(VideoSourceStatus status)
+    {
+        var state = status.State switch
+        {
+            VideoSourceState.Streaming => PipelineHealthState.Healthy,
+            VideoSourceState.Reconnecting or VideoSourceState.Offline or VideoSourceState.Faulted => PipelineHealthState.Unknown,
+            VideoSourceState.Stopped or VideoSourceState.Completed => PipelineHealthState.Stopped,
+            _ => PipelineHealthState.Degraded
+        };
+        if (state == PipelineHealthState.Unknown)
+        {
+            lock (_stateGate)
+            {
+                _stateMachine.ExpireTracks(_lastTrackIds);
+                _lastTrackIds = [];
+            }
+        }
+        PublishHealth("Video", state, status.Detail);
+    }
+
+    private void PublishHealth(string component, PipelineHealthState state, string detail) =>
+        HealthChanged?.Invoke(new PipelineHealth(component, state, detail));
+
+    private void UpdateBackpressureMetrics()
+    {
+        Metrics.DroppedFrames = _frameBuffer.DroppedFrames;
+        Metrics.QueueDepth = _frameBuffer.QueueDepth;
+    }
+
+    private static async Task CompleteRunAsync(Task pump, Task worker)
+    {
+        await pump.ConfigureAwait(false);
+        await worker.ConfigureAwait(false);
+    }
+
+    private static async Task IgnoreRunCancellationAsync(Task task, CancellationTokenSource? cancellation)
+    {
+        try
+        {
+            await task.ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellation?.IsCancellationRequested == true)
+        {
+        }
+    }
+
+    private async ValueTask DisposeOwnedResourcesAsync()
+    {
+        if (_resourcesDisposed) return;
+        _resourcesDisposed = true;
+        await _frameBuffer.DisposeAsync().ConfigureAwait(false);
+        await _videoSource.DisposeAsync().ConfigureAwait(false);
+        if (_phoneModel is IAsyncDisposable asyncPhone) await asyncPhone.DisposeAsync().ConfigureAwait(false);
+        else if (_phoneModel is IDisposable phone) phone.Dispose();
+        if (_helmetModel is IAsyncDisposable asyncHelmet) await asyncHelmet.DisposeAsync().ConfigureAwait(false);
+        else if (_helmetModel is IDisposable helmet) helmet.Dispose();
+        _runCancellation?.Dispose();
+    }
+
+    private sealed record AlarmKey(int TrackId, string ViolationType);
+
+    private sealed class SystemClock : IClock
+    {
+        public static SystemClock Instance { get; } = new();
+
+        public DateTimeOffset UtcNow => DateTimeOffset.UtcNow;
+    }
+}

@@ -1,0 +1,358 @@
+using System.Threading.Channels;
+using YoloSafe.Core.Abstractions;
+using YoloSafe.Core.Configuration;
+using YoloSafe.Core.Geometry;
+using YoloSafe.Core.Models;
+using YoloSafe.Core.Services;
+using YoloSafe.Core.Strategies;
+using YoloSafe.Infrastructure.Alerts;
+using YoloSafe.Infrastructure.Inference;
+using YoloSafe.Infrastructure.Pipeline;
+using YoloSafe.Infrastructure.Storage;
+using YoloSafe.Infrastructure.Video;
+
+namespace YoloSafe.Infrastructure.Tests.Pipeline;
+
+public sealed class DetectionPipelineTests
+{
+    private static readonly DateTimeOffset T0 = new(2026, 8, 12, 0, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task SustainedPhoneEvidence_RunsModelsSequentiallyAndPersistsOneAlarm()
+    {
+        var callOrder = new List<string>();
+        var source = new FakeVideoSource();
+        var phone = new FakeModel("PersonPhone", callOrder, Person(), Phone());
+        var helmet = new FakeModel("SafetyHelmet", callOrder);
+        var repository = new FakeAlarmRepository();
+        var snapshots = new FakeSnapshotStore();
+        var sound = new FakeAlarmSink();
+        await using var pipeline = CreatePipeline(source, phone, helmet, repository, snapshots, sound);
+        var alarms = new List<PipelineAlarm>();
+        pipeline.AlarmRaised += alarms.Add;
+
+        await pipeline.StartAsync();
+        for (var second = 0; second < 4; second++)
+        {
+            await source.WriteAsync(Frame(second + 1, T0.AddSeconds(second)));
+            await WaitUntilAsync(() => pipeline.Metrics.ProcessedFrames >= second + 1);
+        }
+        source.Complete();
+        await pipeline.Completion.WaitAsync(TimeSpan.FromSeconds(2));
+
+        Assert.Equal(["PersonPhone", "SafetyHelmet", "PersonPhone", "SafetyHelmet", "PersonPhone", "SafetyHelmet", "PersonPhone", "SafetyHelmet"], callOrder);
+        Assert.Single(repository.Inserted);
+        Assert.Single(snapshots.SavedEventIds);
+        Assert.Single(sound.Published);
+        Assert.Single(alarms);
+        Assert.Contains("PersonPhone", repository.Inserted[0].ModelManifestSnapshot);
+        Assert.Contains("sha-phone", repository.Inserted[0].ModelManifestSnapshot);
+    }
+
+    [Fact]
+    public async Task UnknownEvidence_NeverBecomesViolation()
+    {
+        var source = new FakeVideoSource();
+        var repository = new FakeAlarmRepository();
+        await using var pipeline = CreatePipeline(
+            source,
+            new FakeModel("PersonPhone", [], Person()),
+            new FakeModel("SafetyHelmet", []),
+            repository,
+            new FakeSnapshotStore(),
+            new FakeAlarmSink(),
+            phoneStrategy: new AlwaysUnknownStrategy());
+
+        await pipeline.StartAsync();
+        for (var second = 0; second < 5; second++)
+        {
+            await source.WriteAsync(Frame(second + 1, T0.AddSeconds(second)));
+            await WaitUntilAsync(() => pipeline.Metrics.ProcessedFrames >= second + 1);
+        }
+        source.Complete();
+        await pipeline.Completion.WaitAsync(TimeSpan.FromSeconds(2));
+
+        Assert.Empty(repository.Inserted);
+    }
+
+    [Fact]
+    public async Task ExpiredTrackIds_AreExpiredInAlarmStateMachineEveryProcessedFrame()
+    {
+        var source = new FakeVideoSource();
+        var repository = new FakeAlarmRepository();
+        var tracker = new SequenceTracker(expireOnUpdate: 3);
+        await using var pipeline = CreatePipeline(
+            source,
+            new FakeModel("PersonPhone", [], Person(), Phone()),
+            new FakeModel("SafetyHelmet", []),
+            repository,
+            new FakeSnapshotStore(),
+            new FakeAlarmSink(),
+            tracker);
+
+        await pipeline.StartAsync();
+        for (var second = 0; second < 4; second++)
+        {
+            await source.WriteAsync(Frame(second + 1, T0.AddSeconds(second)));
+            await WaitUntilAsync(() => pipeline.Metrics.ProcessedFrames >= second + 1);
+        }
+        source.Complete();
+        await pipeline.Completion.WaitAsync(TimeSpan.FromSeconds(2));
+
+        Assert.Empty(repository.Inserted);
+    }
+
+    [Fact]
+    public async Task StaleInferenceResult_DoesNotPublishOverlayButUpdatesMetrics()
+    {
+        var source = new FakeVideoSource();
+        var clock = new FakeClock(T0.AddSeconds(10));
+        await using var pipeline = CreatePipeline(
+            source,
+            new FakeModel("PersonPhone", [], Person()),
+            new FakeModel("SafetyHelmet", []),
+            new FakeAlarmRepository(),
+            new FakeSnapshotStore(),
+            new FakeAlarmSink(),
+            clock: clock,
+            overlayFreshness: TimeSpan.FromSeconds(1));
+        var overlays = new List<PipelineOverlay>();
+        pipeline.OverlayAvailable += overlays.Add;
+
+        await pipeline.StartAsync();
+        await source.WriteAsync(Frame(1, T0));
+        source.Complete();
+        await pipeline.Completion.WaitAsync(TimeSpan.FromSeconds(2));
+
+        Assert.Empty(overlays);
+        Assert.Equal(1, pipeline.Metrics.ProcessedFrames);
+        Assert.True(pipeline.Metrics.EndToEndAge >= TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public async Task SnapshotFailure_PersistsPartialEvidenceAndRaisesStorageHealth()
+    {
+        var source = new FakeVideoSource();
+        var repository = new FakeAlarmRepository();
+        var snapshots = new FakeSnapshotStore(succeed: false);
+        await using var pipeline = CreatePipeline(source, new FakeModel("PersonPhone", [], Person(), Phone()), new FakeModel("SafetyHelmet", []), repository, snapshots, new FakeAlarmSink());
+        var health = new List<PipelineHealth>();
+        pipeline.HealthChanged += health.Add;
+
+        await pipeline.StartAsync();
+        for (var second = 0; second < 3; second++)
+        {
+            await source.WriteAsync(Frame(second + 1, T0.AddSeconds(second)));
+            await WaitUntilAsync(() => pipeline.Metrics.ProcessedFrames >= second + 1);
+        }
+        source.Complete();
+        await pipeline.Completion.WaitAsync(TimeSpan.FromSeconds(2));
+
+        Assert.Single(repository.Inserted);
+        Assert.False(repository.Inserted[0].EvidenceSaved);
+        Assert.Contains(health, value => value.Component == "Storage" && value.State == PipelineHealthState.Degraded);
+    }
+
+    [Fact]
+    public async Task StopAsync_StopsIntakeCancelsWorkersAndDisposesOwnedResources()
+    {
+        var source = new FakeVideoSource();
+        var phone = new FakeModel("PersonPhone", [], Person());
+        var helmet = new FakeModel("SafetyHelmet", []);
+        await using var pipeline = CreatePipeline(source, phone, helmet, new FakeAlarmRepository(), new FakeSnapshotStore(), new FakeAlarmSink());
+        await pipeline.StartAsync();
+        await source.WriteAsync(Frame(1, T0));
+
+        await pipeline.StopAsync();
+
+        Assert.True(source.StopCalled);
+        Assert.True(source.IsDisposed);
+        Assert.True(phone.IsDisposed);
+        Assert.True(helmet.IsDisposed);
+        Assert.True(pipeline.Completion.IsCompleted);
+    }
+
+    private static DetectionPipeline CreatePipeline(
+        FakeVideoSource source,
+        FakeModel phone,
+        FakeModel helmet,
+        FakeAlarmRepository repository,
+        FakeSnapshotStore snapshots,
+        FakeAlarmSink sound,
+        IObjectTracker? tracker = null,
+        IBehaviorStrategy? phoneStrategy = null,
+        IClock? clock = null,
+        TimeSpan? overlayFreshness = null)
+    {
+        var phoneProfile = StrategyProfile.PhoneDefaults();
+        var helmetProfile = StrategyProfile.HelmetDefaults() with { Enabled = false };
+        var options = new DetectionPipelineOptions(
+            "line-1",
+            FullFrameZone(),
+            [phoneProfile, helmetProfile],
+            [
+                new PipelineModelSnapshot("PersonPhone", "Phone", "1.0", "sha-phone"),
+                new PipelineModelSnapshot("SafetyHelmet", "Helmet", "1.0", "sha-helmet")
+            ],
+            overlayFreshness ?? TimeSpan.FromSeconds(2));
+        return new DetectionPipeline(
+            source,
+            new LatestFrameBuffer(),
+            phone,
+            helmet,
+            tracker ?? new IouObjectTracker(TimeSpan.FromSeconds(1)),
+            new AlarmStateMachine(),
+            [phoneStrategy ?? new ProximityStrategy(), new HeadCoverageStrategy()],
+            repository,
+            snapshots,
+            sound,
+            options,
+            clock ?? new FakeClock(T0));
+    }
+
+    private static NormalizedPolygon FullFrameZone() => new(
+    [
+        new NormalizedPoint(0, 0), new NormalizedPoint(1, 0),
+        new NormalizedPoint(1, 1), new NormalizedPoint(0, 1)
+    ]);
+
+    private static VideoFrame Frame(long id, DateTimeOffset timestamp) => VideoFrame.CopyFromBgr(id, timestamp, 1, 1, [0, 0, 0], timestamp);
+
+    private static Detection Person() => new("person", .95f, new NormalizedRect(.1f, .1f, .7f, .8f));
+
+    private static Detection Phone() => new("phone", .9f, new NormalizedRect(.4f, .25f, .1f, .1f));
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        while (!condition())
+        {
+            await Task.Delay(10, timeout.Token);
+        }
+    }
+
+    private sealed class FakeVideoSource : IVideoSource
+    {
+        private readonly Channel<VideoFrame> _frames = Channel.CreateUnbounded<VideoFrame>();
+
+        public string Id => "line-1";
+
+        public event Action<VideoSourceStatus>? StatusChanged;
+
+        public bool StopCalled { get; private set; }
+
+        public bool IsDisposed { get; private set; }
+
+        public Task StartAsync(CancellationToken cancellationToken = default)
+        {
+            StatusChanged?.Invoke(new VideoSourceStatus(VideoSourceState.Streaming, "Streaming"));
+            return Task.CompletedTask;
+        }
+
+        public IAsyncEnumerable<VideoFrame> Frames(CancellationToken cancellationToken = default) => _frames.Reader.ReadAllAsync(cancellationToken);
+
+        public Task StopAsync(CancellationToken cancellationToken = default)
+        {
+            StopCalled = true;
+            _frames.Writer.TryComplete();
+            return Task.CompletedTask;
+        }
+
+        public ValueTask WriteAsync(VideoFrame frame) => _frames.Writer.WriteAsync(frame);
+
+        public void Complete() => _frames.Writer.TryComplete();
+
+        public ValueTask DisposeAsync()
+        {
+            IsDisposed = true;
+            _frames.Writer.TryComplete();
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class FakeModel(string purpose, List<string> order, params Detection[] detections) : IDetectionModel<RgbImageFrame>, IDisposable
+    {
+        public string Purpose { get; } = purpose;
+
+        public string Version => "1.0";
+
+        public bool IsDisposed { get; private set; }
+
+        public ValueTask<IReadOnlyList<Detection>> DetectAsync(RgbImageFrame frame, CancellationToken cancellationToken)
+        {
+            order.Add(Purpose);
+            return ValueTask.FromResult<IReadOnlyList<Detection>>(detections);
+        }
+
+        public void Dispose() => IsDisposed = true;
+    }
+
+    private sealed class FakeAlarmRepository : IAlarmRepository
+    {
+        public List<AlarmEvent> Inserted { get; } = [];
+
+        public Task InsertAsync(AlarmEvent alarmEvent, CancellationToken cancellationToken = default)
+        {
+            Inserted.Add(alarmEvent);
+            return Task.CompletedTask;
+        }
+
+        public Task UpdateEndAsync(Guid eventId, DateTimeOffset endedAt, float maximumConfidence, CancellationToken cancellationToken = default) => Task.CompletedTask;
+
+        public Task<IReadOnlyList<AlarmEvent>> SearchAsync(AlarmFilter filter, int page, int pageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task<int> CountAsync(AlarmFilter filter, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+        public Task SetDispositionAsync(Guid eventId, AlarmDisposition disposition, string disposedBy, DateTimeOffset disposedAt, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    private sealed class FakeSnapshotStore(bool succeed = true) : ISnapshotStore
+    {
+        public List<Guid> SavedEventIds { get; } = [];
+
+        public ValueTask<SnapshotSaveResult> SaveAsync(VideoFrame frame, Guid eventId, DateTimeOffset triggeredAt, CancellationToken cancellationToken = default)
+        {
+            SavedEventIds.Add(eventId);
+            return ValueTask.FromResult(succeed
+                ? SnapshotSaveResult.Success($"Snapshots/{eventId:D}.jpg")
+                : SnapshotSaveResult.Failure("Disk full"));
+        }
+    }
+
+    private sealed class FakeAlarmSink : IAlarmSink
+    {
+        public List<PipelineAlarm> Published { get; } = [];
+
+        public ValueTask PublishAsync(PipelineAlarm alarm, CancellationToken cancellationToken = default)
+        {
+            Published.Add(alarm);
+            return ValueTask.CompletedTask;
+        }
+    }
+
+    private sealed class AlwaysUnknownStrategy : IBehaviorStrategy
+    {
+        public string StrategyType => "Proximity";
+
+        public BehaviorEvidence Evaluate(BehaviorContext context) => new(EvidenceState.Unknown, 0, StrategyType, "ambiguous");
+    }
+
+    private sealed class SequenceTracker(int expireOnUpdate) : IObjectTracker
+    {
+        private int _updateCount;
+
+        public IReadOnlyList<int> ExpiredTrackIds { get; private set; } = [];
+
+        public IReadOnlyList<TrackedPerson> Update(IReadOnlyList<Detection> people, DateTimeOffset observedAt)
+        {
+            _updateCount++;
+            ExpiredTrackIds = _updateCount == expireOnUpdate ? [1] : [];
+            return people.Select(person => new TrackedPerson(1, person, observedAt)).ToArray();
+        }
+    }
+
+    private sealed class FakeClock(DateTimeOffset now) : IClock
+    {
+        public DateTimeOffset UtcNow { get; set; } = now;
+    }
+}
