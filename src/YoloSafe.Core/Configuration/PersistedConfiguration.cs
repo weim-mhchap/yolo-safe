@@ -32,11 +32,7 @@ public sealed record ModelPackageConfiguration(
     string License,
     string Source,
     bool IsActive,
-    DateTimeOffset UpdatedAt)
-{
-    /// <summary>BaselineOnly packages are not approved for production use.</summary>
-    public string ValidationStatus { get; init; } = "BaselineOnly";
-}
+    DateTimeOffset UpdatedAt);
 
 /// <summary>Auditable configuration or operator action. Sensitive values are already redacted.</summary>
 public sealed record ConfigurationChange(

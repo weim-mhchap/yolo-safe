@@ -26,11 +26,7 @@ public interface IConfigurationRepository
 
     Task<ModelPackageConfiguration?> GetActiveModelAsync(string purpose, CancellationToken cancellationToken = default);
 
-    Task<ModelPackageConfiguration?> GetModelAsync(Guid packageId, CancellationToken cancellationToken = default);
-
     Task<IReadOnlyList<ModelPackageConfiguration>> GetModelsAsync(string purpose, bool activeOnly, CancellationToken cancellationToken = default);
-
-    Task<ModelPackageConfiguration> ActivateModelAsync(Guid packageId, string changedBy, DateTimeOffset changedAt, CancellationToken cancellationToken = default);
 
     Task<bool> DeleteModelAsync(Guid packageId, string changedBy, DateTimeOffset changedAt, CancellationToken cancellationToken = default);
 
