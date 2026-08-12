@@ -103,6 +103,67 @@ public sealed class DetectionPipelineTests
     }
 
     [Fact]
+    public async Task TrackerExpiry_ClosesPersistedActiveAlarm()
+    {
+        var source = new FakeVideoSource();
+        var repository = new FakeAlarmRepository();
+        var tracker = new SequenceTracker(expireOnUpdate: 4);
+        await using var pipeline = CreatePipeline(
+            source,
+            new FakeModel("PersonPhone", [], Person(), Phone()),
+            new FakeModel("SafetyHelmet", []),
+            repository,
+            new FakeSnapshotStore(),
+            new FakeAlarmSink(),
+            tracker);
+
+        await pipeline.StartAsync();
+        for (var second = 0; second < 4; second++)
+        {
+            await source.WriteAsync(Frame(second + 1, T0.AddSeconds(second)));
+            await WaitUntilAsync(() => pipeline.Metrics.ProcessedFrames >= second + 1);
+        }
+        source.Complete();
+        await pipeline.Completion.WaitAsync(TimeSpan.FromSeconds(2));
+
+        var inserted = Assert.Single(repository.Inserted);
+        var ended = Assert.Single(repository.Ended);
+        Assert.Equal(inserted.EventId, ended.EventId);
+        Assert.Equal(T0.AddSeconds(3), ended.EndedAt);
+    }
+
+    [Fact]
+    public async Task StreamDisconnect_ClosesPersistedActiveAlarm()
+    {
+        var source = new FakeVideoSource();
+        var repository = new FakeAlarmRepository();
+        var clock = new FakeClock(T0);
+        await using var pipeline = CreatePipeline(
+            source,
+            new FakeModel("PersonPhone", [], Person(), Phone()),
+            new FakeModel("SafetyHelmet", []),
+            repository,
+            new FakeSnapshotStore(),
+            new FakeAlarmSink(),
+            clock: clock);
+
+        await pipeline.StartAsync();
+        for (var second = 0; second < 3; second++)
+        {
+            await source.WriteAsync(Frame(second + 1, T0.AddSeconds(second)));
+            await WaitUntilAsync(() => pipeline.Metrics.ProcessedFrames >= second + 1);
+        }
+        clock.UtcNow = T0.AddSeconds(3);
+        source.Disconnect();
+        await WaitUntilAsync(() => repository.Ended.Count == 1);
+
+        var inserted = Assert.Single(repository.Inserted);
+        var ended = Assert.Single(repository.Ended);
+        Assert.Equal(inserted.EventId, ended.EventId);
+        Assert.Equal(T0.AddSeconds(3), ended.EndedAt);
+    }
+
+    [Fact]
     public async Task StaleInferenceResult_DoesNotPublishOverlayButUpdatesMetrics()
     {
         var source = new FakeVideoSource();
@@ -262,6 +323,8 @@ public sealed class DetectionPipelineTests
 
         public void Complete() => _frames.Writer.TryComplete();
 
+        public void Disconnect() => StatusChanged?.Invoke(new VideoSourceStatus(VideoSourceState.Reconnecting, "Reconnecting"));
+
         public ValueTask DisposeAsync()
         {
             IsDisposed = true;
@@ -291,13 +354,19 @@ public sealed class DetectionPipelineTests
     {
         public List<AlarmEvent> Inserted { get; } = [];
 
+        public List<(Guid EventId, DateTimeOffset EndedAt, float MaximumConfidence)> Ended { get; } = [];
+
         public Task InsertAsync(AlarmEvent alarmEvent, CancellationToken cancellationToken = default)
         {
             Inserted.Add(alarmEvent);
             return Task.CompletedTask;
         }
 
-        public Task UpdateEndAsync(Guid eventId, DateTimeOffset endedAt, float maximumConfidence, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task UpdateEndAsync(Guid eventId, DateTimeOffset endedAt, float maximumConfidence, CancellationToken cancellationToken = default)
+        {
+            Ended.Add((eventId, endedAt, maximumConfidence));
+            return Task.CompletedTask;
+        }
 
         public Task<IReadOnlyList<AlarmEvent>> SearchAsync(AlarmFilter filter, int page, int pageSize, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 

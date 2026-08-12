@@ -14,21 +14,32 @@ public sealed class VideoFrame : IDisposable
         int width,
         int height,
         IMemoryOwner<byte> owner,
-        DateTimeOffset? capturedAt = null)
+        DateTimeOffset? capturedAt = null,
+        TimeSpan? mediaPosition = null)
     {
-        if (id < 0) throw new ArgumentOutOfRangeException(nameof(id));
-        if (width <= 0) throw new ArgumentOutOfRangeException(nameof(width));
-        if (height <= 0) throw new ArgumentOutOfRangeException(nameof(height));
         ArgumentNullException.ThrowIfNull(owner);
-        var length = checked(width * height * 3);
-        if (owner.Memory.Length < length)
+        int length;
+        try
         {
-            throw new ArgumentException("The frame owner does not contain enough BGR bytes.", nameof(owner));
+            if (id < 0) throw new ArgumentOutOfRangeException(nameof(id));
+            if (width <= 0) throw new ArgumentOutOfRangeException(nameof(width));
+            if (height <= 0) throw new ArgumentOutOfRangeException(nameof(height));
+            length = checked(width * height * 3);
+            if (owner.Memory.Length < length)
+            {
+                throw new ArgumentException("The frame owner does not contain enough BGR bytes.", nameof(owner));
+            }
+        }
+        catch
+        {
+            owner.Dispose();
+            throw;
         }
 
         Id = id;
         SourceTimestamp = sourceTimestamp;
         CapturedAt = capturedAt ?? sourceTimestamp;
+        MediaPosition = mediaPosition;
         Width = width;
         Height = height;
         Length = length;
@@ -40,6 +51,8 @@ public sealed class VideoFrame : IDisposable
     public DateTimeOffset SourceTimestamp { get; }
 
     public DateTimeOffset CapturedAt { get; }
+
+    public TimeSpan? MediaPosition { get; }
 
     public int Width { get; }
 
@@ -55,7 +68,8 @@ public sealed class VideoFrame : IDisposable
         int width,
         int height,
         ReadOnlySpan<byte> bgrPixels,
-        DateTimeOffset? capturedAt = null)
+        DateTimeOffset? capturedAt = null,
+        TimeSpan? mediaPosition = null)
     {
         var length = checked(width * height * 3);
         if (bgrPixels.Length != length)
@@ -65,7 +79,7 @@ public sealed class VideoFrame : IDisposable
 
         var owner = MemoryPool<byte>.Shared.Rent(length);
         bgrPixels.CopyTo(owner.Memory.Span);
-        return new VideoFrame(id, sourceTimestamp, width, height, owner, capturedAt);
+        return new VideoFrame(id, sourceTimestamp, width, height, owner, capturedAt, mediaPosition);
     }
 
     public RgbImageFrame ToRgbImageFrame()

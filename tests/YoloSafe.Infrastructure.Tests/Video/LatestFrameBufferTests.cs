@@ -34,6 +34,16 @@ public sealed class LatestFrameBufferTests
         Assert.Equal(new byte[] { 1, 2, 3, 10, 20, 30 }, rgb.Pixels.ToArray());
     }
 
+    [Fact]
+    public void Constructor_DisposesTransferredOwnerWhenBufferIsTooShort()
+    {
+        var owner = new TrackingMemoryOwner(2);
+
+        Assert.Throws<ArgumentException>(() => new VideoFrame(1, DateTimeOffset.UnixEpoch, 1, 1, owner));
+
+        Assert.True(owner.IsDisposed);
+    }
+
     private sealed class TrackingMemoryOwner(int length) : IMemoryOwner<byte>
     {
         public Memory<byte> Memory { get; } = new byte[length];

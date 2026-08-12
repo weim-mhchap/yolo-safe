@@ -79,12 +79,13 @@ public sealed class DetectionPipeline : IAsyncDisposable
     private readonly IClock _clock;
     private readonly object _lifecycleGate = new();
     private readonly object _stateGate = new();
-    private readonly Dictionary<AlarmKey, Guid> _activeEvents = [];
+    private readonly Dictionary<AlarmKey, ActiveAlarmEntry> _activeEvents = [];
     private int[] _lastTrackIds = [];
     private CancellationTokenSource? _runCancellation;
     private Task? _pumpTask;
     private Task? _workerTask;
     private Task _completion = Task.CompletedTask;
+    private Task _statusCloseTask = Task.CompletedTask;
     private bool _started;
     private bool _stopped;
     private bool _resourcesDisposed;
@@ -172,6 +173,7 @@ public sealed class DetectionPipeline : IAsyncDisposable
     {
         Task? pump;
         Task? worker;
+        Task statusCloseTask;
         CancellationTokenSource? runCancellation;
         lock (_lifecycleGate)
         {
@@ -180,6 +182,7 @@ public sealed class DetectionPipeline : IAsyncDisposable
             pump = _pumpTask;
             worker = _workerTask;
             runCancellation = _runCancellation;
+            statusCloseTask = _statusCloseTask;
         }
 
         _videoSource.StatusChanged -= OnVideoStatusChanged;
@@ -189,6 +192,7 @@ public sealed class DetectionPipeline : IAsyncDisposable
         _frameBuffer.Complete();
         runCancellation?.Cancel();
         if (worker is not null) await IgnoreRunCancellationAsync(worker, runCancellation).ConfigureAwait(false);
+        await statusCloseTask.WaitAsync(cancellationToken).ConfigureAwait(false);
 
         await DisposeOwnedResourcesAsync().ConfigureAwait(false);
         PublishHealth("Pipeline", PipelineHealthState.Stopped, "Detection pipeline stopped.");
@@ -263,12 +267,14 @@ public sealed class DetectionPipeline : IAsyncDisposable
                 .ToArray();
 
             IReadOnlyList<TrackedPerson> trackedPeople;
+            IReadOnlyList<int> expiredTrackIds;
             List<(AlarmTransition Transition, StrategyProfile Profile)> transitions = [];
             var evidence = new Dictionary<string, BehaviorEvidence>(StringComparer.Ordinal);
             lock (_stateGate)
             {
                 trackedPeople = _tracker.Update(people, frame.SourceTimestamp);
-                _stateMachine.ExpireTracks(_tracker.ExpiredTrackIds);
+                expiredTrackIds = _tracker.ExpiredTrackIds.ToArray();
+                _stateMachine.ExpireTracks(expiredTrackIds);
                 _lastTrackIds = trackedPeople.Select(person => person.TrackId).Distinct().ToArray();
 
                 foreach (var person in trackedPeople)
@@ -278,8 +284,11 @@ public sealed class DetectionPipeline : IAsyncDisposable
                     evidence[$"{person.TrackId}:{profile.ViolationType}"] = result;
                     var transition = _stateMachine.Update(person.TrackId, profile.ViolationType, result, profile, frame.SourceTimestamp);
                     if (transition is not null) transitions.Add((transition, profile));
+                    ObserveActiveConfidence(person.TrackId, profile.ViolationType, result.Confidence);
                 }
             }
+
+            await CloseActiveTracksAsync(expiredTrackIds, frame.SourceTimestamp, cancellationToken).ConfigureAwait(false);
 
             foreach (var item in transitions)
             {
@@ -347,11 +356,13 @@ public sealed class DetectionPipeline : IAsyncDisposable
         var key = new AlarmKey(transition.TrackId, transition.ViolationType);
         if (transition.Kind == AlarmTransitionKind.Ended)
         {
-            if (_activeEvents.Remove(key, out var activeEventId) && transition.EndedAt is { } endedAt)
+            ActiveAlarmEntry? active = null;
+            lock (_stateGate) _activeEvents.Remove(key, out active);
+            if (active is not null && transition.EndedAt is { } endedAt)
             {
                 try
                 {
-                    await _alarmRepository.UpdateEndAsync(activeEventId, endedAt, transition.MaximumConfidence, cancellationToken).ConfigureAwait(false);
+                    await _alarmRepository.UpdateEndAsync(active.EventId, endedAt, transition.MaximumConfidence, cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception exception)
                 {
@@ -399,7 +410,7 @@ public sealed class DetectionPipeline : IAsyncDisposable
         try
         {
             await _alarmRepository.InsertAsync(alarmEvent, cancellationToken).ConfigureAwait(false);
-            _activeEvents[key] = eventId;
+            lock (_stateGate) _activeEvents[key] = new ActiveAlarmEntry(eventId, transition.MaximumConfidence);
         }
         catch (Exception exception)
         {
@@ -429,10 +440,16 @@ public sealed class DetectionPipeline : IAsyncDisposable
         };
         if (state == PipelineHealthState.Unknown)
         {
+            int[] expiredTrackIds;
             lock (_stateGate)
             {
-                _stateMachine.ExpireTracks(_lastTrackIds);
+                expiredTrackIds = _lastTrackIds;
+                _stateMachine.ExpireTracks(expiredTrackIds);
                 _lastTrackIds = [];
+            }
+            lock (_lifecycleGate)
+            {
+                _statusCloseTask = CloseAfterAsync(_statusCloseTask, expiredTrackIds, _clock.UtcNow);
             }
         }
         PublishHealth("Video", state, status.Detail);
@@ -445,6 +462,60 @@ public sealed class DetectionPipeline : IAsyncDisposable
     {
         Metrics.DroppedFrames = _frameBuffer.DroppedFrames;
         Metrics.QueueDepth = _frameBuffer.QueueDepth;
+    }
+
+    private void ObserveActiveConfidence(int trackId, string violationType, float confidence)
+    {
+        var key = new AlarmKey(trackId, violationType);
+        if (_activeEvents.TryGetValue(key, out var active) && confidence > active.MaximumConfidence)
+        {
+            _activeEvents[key] = active with { MaximumConfidence = confidence };
+        }
+    }
+
+    private async Task CloseAfterAsync(Task previous, IReadOnlyList<int> trackIds, DateTimeOffset endedAt)
+    {
+        try
+        {
+            await previous.ConfigureAwait(false);
+        }
+        catch
+        {
+            // Each close publishes its own health; an earlier failure must not suppress later cleanup.
+        }
+        await CloseActiveTracksAsync(trackIds, endedAt, CancellationToken.None).ConfigureAwait(false);
+    }
+
+    private async Task CloseActiveTracksAsync(
+        IReadOnlyList<int> trackIds,
+        DateTimeOffset endedAt,
+        CancellationToken cancellationToken)
+    {
+        if (trackIds.Count == 0) return;
+        List<ActiveAlarmEntry> active;
+        var expired = trackIds.ToHashSet();
+        lock (_stateGate)
+        {
+            var keys = _activeEvents.Keys.Where(key => expired.Contains(key.TrackId)).ToArray();
+            active = keys.Select(key => _activeEvents[key]).ToList();
+            foreach (var key in keys) _activeEvents.Remove(key);
+        }
+
+        foreach (var entry in active)
+        {
+            try
+            {
+                await _alarmRepository.UpdateEndAsync(
+                    entry.EventId,
+                    endedAt,
+                    entry.MaximumConfidence,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception exception)
+            {
+                PublishHealth("Database", PipelineHealthState.Degraded, $"Alarm expiry update failed ({exception.GetType().Name}).");
+            }
+        }
     }
 
     private static async Task CompleteRunAsync(Task pump, Task worker)
@@ -478,6 +549,8 @@ public sealed class DetectionPipeline : IAsyncDisposable
     }
 
     private sealed record AlarmKey(int TrackId, string ViolationType);
+
+    private sealed record ActiveAlarmEntry(Guid EventId, float MaximumConfidence);
 
     private sealed class SystemClock : IClock
     {

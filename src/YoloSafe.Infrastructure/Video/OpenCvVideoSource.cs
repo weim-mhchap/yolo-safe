@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Threading.Channels;
 using OpenCvSharp;
 
 namespace YoloSafe.Infrastructure.Video;
@@ -13,13 +12,21 @@ public enum VideoCaptureBackend
 
 public sealed record VideoSourceOptions
 {
-    private VideoSourceOptions(string id, VideoSourceKind kind, string? address, int? deviceIndex)
+    private VideoSourceOptions(
+        string id,
+        VideoSourceKind kind,
+        string? address,
+        int? deviceIndex,
+        TimeSpan openTimeout,
+        TimeSpan readTimeout)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         Id = id;
         Kind = kind;
         Address = address;
         DeviceIndex = deviceIndex;
+        OpenTimeout = openTimeout;
+        ReadTimeout = readTimeout;
     }
 
     public string Id { get; }
@@ -30,22 +37,26 @@ public sealed record VideoSourceOptions
 
     public int? DeviceIndex { get; }
 
+    public TimeSpan OpenTimeout { get; }
+
+    public TimeSpan ReadTimeout { get; }
+
     public static VideoSourceOptions Rtsp(string id, string address)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(address);
-        return new VideoSourceOptions(id, VideoSourceKind.Rtsp, address, null);
+        return new VideoSourceOptions(id, VideoSourceKind.Rtsp, address, null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
     }
 
     public static VideoSourceOptions File(string id, string path)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        return new VideoSourceOptions(id, VideoSourceKind.File, path, null);
+        return new VideoSourceOptions(id, VideoSourceKind.File, path, null, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
     }
 
     public static VideoSourceOptions Usb(string id, int deviceIndex)
     {
         if (deviceIndex < 0) throw new ArgumentOutOfRangeException(nameof(deviceIndex));
-        return new VideoSourceOptions(id, VideoSourceKind.Usb, null, deviceIndex);
+        return new VideoSourceOptions(id, VideoSourceKind.Usb, null, deviceIndex, TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(5));
     }
 }
 
@@ -71,6 +82,24 @@ public interface IVideoCaptureFactory
     IVideoCaptureSession Open(VideoSourceOptions options, VideoCaptureBackend backend);
 }
 
+public interface IVideoFrameFactory
+{
+    VideoFrame Create(long id, DateTimeOffset observedAt, CapturedFrame capturedFrame);
+}
+
+public sealed class PooledVideoFrameFactory : IVideoFrameFactory
+{
+    public VideoFrame Create(long id, DateTimeOffset observedAt, CapturedFrame capturedFrame) =>
+        VideoFrame.CopyFromBgr(
+            id,
+            observedAt,
+            capturedFrame.Width,
+            capturedFrame.Height,
+            capturedFrame.BgrPixels,
+            observedAt,
+            capturedFrame.MediaTimestamp);
+}
+
 public sealed class OpenCvVideoCaptureFactory : IVideoCaptureFactory
 {
     public IVideoCaptureSession Open(VideoSourceOptions options, VideoCaptureBackend backend) =>
@@ -79,6 +108,9 @@ public sealed class OpenCvVideoCaptureFactory : IVideoCaptureFactory
 
 internal sealed class OpenCvVideoCaptureSession : IVideoCaptureSession
 {
+    // OpenCV CAP_PROP_* values are stable C API identifiers; OpenCvSharp 4.13 does not expose these two enum names.
+    private const int OpenTimeoutMillisecondsProperty = 53;
+    private const int ReadTimeoutMillisecondsProperty = 54;
     private readonly VideoCapture _capture;
 
     public OpenCvVideoCaptureSession(VideoSourceOptions options, VideoCaptureBackend backend)
@@ -92,7 +124,11 @@ internal sealed class OpenCvVideoCaptureSession : IVideoCaptureSession
         };
         _capture = options.Kind == VideoSourceKind.Usb
             ? new VideoCapture(options.DeviceIndex!.Value, api)
-            : new VideoCapture(options.Address!, api);
+            : new VideoCapture(options.Address!, api,
+            [
+                OpenTimeoutMillisecondsProperty, checked((int)options.OpenTimeout.TotalMilliseconds),
+                ReadTimeoutMillisecondsProperty, checked((int)options.ReadTimeout.TotalMilliseconds)
+            ]);
     }
 
     public bool IsOpened => _capture.IsOpened();
@@ -156,30 +192,34 @@ public sealed class OpenCvVideoSource : IVideoSource
     private readonly VideoSourceOptions _options;
     private readonly IVideoCaptureFactory _captureFactory;
     private readonly ReconnectPolicy _reconnectPolicy;
-    private readonly Channel<VideoFrame> _frames = Channel.CreateUnbounded<VideoFrame>(new UnboundedChannelOptions
-    {
-        SingleReader = true,
-        SingleWriter = true
-    });
+    private readonly IVideoFrameFactory _frameFactory;
+    private readonly LatestFrameBuffer _frames = new();
     private readonly object _gate = new();
     private CancellationTokenSource? _runCancellation;
     private Task? _readerTask;
+    private IVideoCaptureSession? _activeCapture;
     private bool _disposed;
     private long _frameId;
 
     public OpenCvVideoSource(
         VideoSourceOptions options,
         IVideoCaptureFactory? captureFactory = null,
-        ReconnectPolicy? reconnectPolicy = null)
+        ReconnectPolicy? reconnectPolicy = null,
+        IVideoFrameFactory? frameFactory = null)
     {
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _captureFactory = captureFactory ?? new OpenCvVideoCaptureFactory();
         _reconnectPolicy = reconnectPolicy ?? ReconnectPolicy.Default;
+        _frameFactory = frameFactory ?? new PooledVideoFrameFactory();
     }
 
     public string Id => _options.Id;
 
     public event Action<VideoSourceStatus>? StatusChanged;
+
+    public long DroppedFrames => _frames.DroppedFrames;
+
+    public int BufferedFrameDepth => _frames.QueueDepth;
 
     public Task StartAsync(CancellationToken cancellationToken = default)
     {
@@ -194,8 +234,24 @@ public sealed class OpenCvVideoSource : IVideoSource
         return Task.CompletedTask;
     }
 
-    public IAsyncEnumerable<VideoFrame> Frames(CancellationToken cancellationToken = default) =>
-        _frames.Reader.ReadAllAsync(cancellationToken);
+    public async IAsyncEnumerable<VideoFrame> Frames(
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        while (true)
+        {
+            VideoFrame frame;
+            try
+            {
+                frame = await _frames.ReadLatestAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (System.Threading.Channels.ChannelClosedException)
+            {
+                yield break;
+            }
+
+            yield return frame;
+        }
+    }
 
     public async Task StopAsync(CancellationToken cancellationToken = default)
     {
@@ -204,6 +260,7 @@ public sealed class OpenCvVideoSource : IVideoSource
         {
             reader = _readerTask;
             _runCancellation?.Cancel();
+            DisposeActiveCapture();
         }
 
         if (reader is not null)
@@ -224,6 +281,7 @@ public sealed class OpenCvVideoSource : IVideoSource
     {
         if (_disposed) return;
         await StopAsync().ConfigureAwait(false);
+        await _frames.DisposeAsync().ConfigureAwait(false);
         lock (_gate)
         {
             _disposed = true;
@@ -240,53 +298,59 @@ public sealed class OpenCvVideoSource : IVideoSource
             while (!cancellationToken.IsCancellationRequested)
             {
                 PublishStatus(VideoSourceState.Connecting, "Opening video source.", attempt);
-                using var capture = OpenCapture();
-                if (!capture.IsOpened)
+                IVideoCaptureSession? capture = null;
+                try
                 {
+                    capture = OpenCapture();
+                    SetActiveCapture(capture);
+                    if (!capture.IsOpened)
+                    {
+                        if (_options.Kind == VideoSourceKind.File)
+                        {
+                            PublishStatus(VideoSourceState.Faulted, "The local video file could not be opened.");
+                            break;
+                        }
+
+                        await DelayReconnectAsync(++attempt, cancellationToken).ConfigureAwait(false);
+                        continue;
+                    }
+
+                    PublishStatus(VideoSourceState.Streaming, "Video is streaming.");
+                    while (!cancellationToken.IsCancellationRequested && capture.TryRead(out var decoded))
+                    {
+                        attempt = 0;
+                        var observedAt = DateTimeOffset.UtcNow;
+                        var frame = _frameFactory.Create(Interlocked.Increment(ref _frameId), observedAt, decoded);
+                        _frames.Publish(frame);
+                    }
+
+                    if (cancellationToken.IsCancellationRequested) break;
                     if (_options.Kind == VideoSourceKind.File)
                     {
-                        PublishStatus(VideoSourceState.Faulted, "The local video file could not be opened.");
+                        PublishStatus(VideoSourceState.Completed, "Local video playback completed.");
                         break;
                     }
 
                     await DelayReconnectAsync(++attempt, cancellationToken).ConfigureAwait(false);
-                    continue;
                 }
-
-                attempt = 0;
-                PublishStatus(VideoSourceState.Streaming, "Video is streaming.");
-                while (!cancellationToken.IsCancellationRequested && capture.TryRead(out var decoded))
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
-                    var capturedAt = DateTimeOffset.UtcNow;
-                    var sourceTimestamp = _options.Kind == VideoSourceKind.File && decoded.MediaTimestamp is { } mediaTimestamp
-                        ? DateTimeOffset.UnixEpoch + mediaTimestamp
-                        : capturedAt;
-                    var frame = VideoFrame.CopyFromBgr(
-                        Interlocked.Increment(ref _frameId),
-                        sourceTimestamp,
-                        decoded.Width,
-                        decoded.Height,
-                        decoded.BgrPixels,
-                        capturedAt);
-                    try
-                    {
-                        await _frames.Writer.WriteAsync(frame, cancellationToken).ConfigureAwait(false);
-                    }
-                    catch
-                    {
-                        frame.Dispose();
-                        throw;
-                    }
-                }
-
-                if (cancellationToken.IsCancellationRequested) break;
-                if (_options.Kind == VideoSourceKind.File)
-                {
-                    PublishStatus(VideoSourceState.Completed, "Local video playback completed.");
                     break;
                 }
+                catch (Exception exception)
+                {
+                    if (_options.Kind == VideoSourceKind.File)
+                    {
+                        PublishStatus(VideoSourceState.Faulted, $"Local video failed ({exception.GetType().Name}).");
+                        break;
+                    }
 
-                await DelayReconnectAsync(++attempt, cancellationToken).ConfigureAwait(false);
+                    await DelayReconnectAsync(++attempt, cancellationToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    if (capture is not null) ReleaseActiveCapture(capture);
+                }
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -298,7 +362,7 @@ public sealed class OpenCvVideoSource : IVideoSource
         }
         finally
         {
-            _frames.Writer.TryComplete();
+            _frames.Complete();
         }
     }
 
@@ -309,10 +373,47 @@ public sealed class OpenCvVideoSource : IVideoSource
             return _captureFactory.Open(_options, VideoCaptureBackend.Ffmpeg);
         }
 
-        var mediaFoundation = _captureFactory.Open(_options, VideoCaptureBackend.MediaFoundation);
-        if (mediaFoundation.IsOpened) return mediaFoundation;
-        mediaFoundation.Dispose();
+        IVideoCaptureSession? mediaFoundation = null;
+        try
+        {
+            mediaFoundation = _captureFactory.Open(_options, VideoCaptureBackend.MediaFoundation);
+            if (mediaFoundation.IsOpened) return mediaFoundation;
+        }
+        catch
+        {
+            // MSMF failures still permit the required DirectShow fallback.
+        }
+        mediaFoundation?.Dispose();
         return _captureFactory.Open(_options, VideoCaptureBackend.DirectShow);
+    }
+
+    private void SetActiveCapture(IVideoCaptureSession capture)
+    {
+        lock (_gate)
+        {
+            if (_runCancellation?.IsCancellationRequested == true)
+            {
+                capture.Dispose();
+                throw new OperationCanceledException(_runCancellation.Token);
+            }
+            _activeCapture = capture;
+        }
+    }
+
+    private void ReleaseActiveCapture(IVideoCaptureSession capture)
+    {
+        lock (_gate)
+        {
+            if (ReferenceEquals(_activeCapture, capture)) _activeCapture = null;
+        }
+        capture.Dispose();
+    }
+
+    private void DisposeActiveCapture()
+    {
+        var capture = _activeCapture;
+        _activeCapture = null;
+        capture?.Dispose();
     }
 
     private async Task DelayReconnectAsync(int attempt, CancellationToken cancellationToken)
