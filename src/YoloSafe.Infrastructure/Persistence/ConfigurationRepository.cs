@@ -159,9 +159,9 @@ ON CONFLICT(ViolationType) DO UPDATE SET StrategyType = excluded.StrategyType, C
 
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = @"INSERT INTO ModelPackages (PackageId, Purpose, Name, Version, OnnxRelativePath, LabelsJson, Sha256, License, Source, IsActive, UpdatedAt)
-VALUES ($id, $purpose, $name, $version, $onnx, $labels, $sha, $license, $source, $active, $updated)
-ON CONFLICT(PackageId) DO UPDATE SET Purpose = excluded.Purpose, Name = excluded.Name, Version = excluded.Version, OnnxRelativePath = excluded.OnnxRelativePath, LabelsJson = excluded.LabelsJson, Sha256 = excluded.Sha256, License = excluded.License, Source = excluded.Source, IsActive = excluded.IsActive, UpdatedAt = excluded.UpdatedAt;";
+        command.CommandText = @"INSERT INTO ModelPackages (PackageId, Purpose, Name, Version, OnnxRelativePath, LabelsJson, Sha256, License, Source, IsActive, UpdatedAt, ValidationStatus)
+VALUES ($id, $purpose, $name, $version, $onnx, $labels, $sha, $license, $source, $active, $updated, $validationStatus)
+ON CONFLICT(PackageId) DO UPDATE SET Purpose = excluded.Purpose, Name = excluded.Name, Version = excluded.Version, OnnxRelativePath = excluded.OnnxRelativePath, LabelsJson = excluded.LabelsJson, Sha256 = excluded.Sha256, License = excluded.License, Source = excluded.Source, IsActive = excluded.IsActive, UpdatedAt = excluded.UpdatedAt, ValidationStatus = excluded.ValidationStatus;";
         AddModelParameters(command, model);
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
@@ -174,18 +174,74 @@ ON CONFLICT(PackageId) DO UPDATE SET Purpose = excluded.Purpose, Name = excluded
         return models.SingleOrDefault();
     }
 
+    public async Task<ModelPackageConfiguration?> GetModelAsync(Guid packageId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await _database.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT PackageId, Purpose, Name, Version, OnnxRelativePath, LabelsJson, Sha256, License, Source, IsActive, UpdatedAt, ValidationStatus FROM ModelPackages WHERE PackageId = $id;";
+        command.Parameters.AddWithValue("$id", packageId.ToString("D"));
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        return await reader.ReadAsync(cancellationToken).ConfigureAwait(false) ? MapModel(reader) : null;
+    }
+
     public async Task<IReadOnlyList<ModelPackageConfiguration>> GetModelsAsync(string purpose, bool activeOnly, CancellationToken cancellationToken = default)
     {
         Require(purpose, nameof(purpose));
         await using var connection = await _database.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT PackageId, Purpose, Name, Version, OnnxRelativePath, LabelsJson, Sha256, License, Source, IsActive, UpdatedAt FROM ModelPackages WHERE Purpose = $purpose" + (activeOnly ? " AND IsActive = 1" : string.Empty) + " ORDER BY UpdatedAt DESC, PackageId DESC;";
+        command.CommandText = "SELECT PackageId, Purpose, Name, Version, OnnxRelativePath, LabelsJson, Sha256, License, Source, IsActive, UpdatedAt, ValidationStatus FROM ModelPackages WHERE Purpose = $purpose" + (activeOnly ? " AND IsActive = 1" : string.Empty) + " ORDER BY UpdatedAt DESC, PackageId DESC;";
         command.Parameters.AddWithValue("$purpose", purpose);
         var models = new List<ModelPackageConfiguration>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
             models.Add(MapModel(reader));
         return models.AsReadOnly();
+    }
+
+    public async Task<ModelPackageConfiguration> ActivateModelAsync(Guid packageId, string changedBy, DateTimeOffset changedAt, CancellationToken cancellationToken = default)
+    {
+        Require(changedBy, nameof(changedBy));
+        await using var connection = await _database.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+        var target = await GetModelAsync(connection, transaction, packageId, cancellationToken).ConfigureAwait(false)
+            ?? throw new KeyNotFoundException($"Model package '{packageId:D}' is not registered.");
+        var previous = await GetActiveModelAsync(connection, transaction, target.Purpose, cancellationToken).ConfigureAwait(false);
+
+        if (previous?.PackageId == packageId)
+        {
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            return target;
+        }
+
+        await using (var deactivate = connection.CreateCommand())
+        {
+            deactivate.Transaction = transaction;
+            deactivate.CommandText = "UPDATE ModelPackages SET IsActive = 0 WHERE Purpose = $purpose AND IsActive = 1;";
+            deactivate.Parameters.AddWithValue("$purpose", target.Purpose);
+            await deactivate.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await using (var activate = connection.CreateCommand())
+        {
+            activate.Transaction = transaction;
+            activate.CommandText = "UPDATE ModelPackages SET IsActive = 1, UpdatedAt = $updated WHERE PackageId = $id;";
+            activate.Parameters.AddWithValue("$updated", StoreTime(changedAt));
+            activate.Parameters.AddWithValue("$id", packageId.ToString("D"));
+            await activate.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        await InsertAuditAsync(
+            connection,
+            transaction,
+            $"model-package.{target.Purpose}.active",
+            previous?.PackageId.ToString("D"),
+            packageId.ToString("D"),
+            changedBy,
+            changedAt,
+            sensitive: false,
+            cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        return target with { IsActive = true, UpdatedAt = changedAt };
     }
 
     public Task<bool> DeleteModelAsync(Guid packageId, string changedBy, DateTimeOffset changedAt, CancellationToken cancellationToken = default) =>
@@ -261,9 +317,34 @@ ON CONFLICT(PackageId) DO UPDATE SET Purpose = excluded.Purpose, Name = excluded
         command.Parameters.AddWithValue("$source", model.Source);
         command.Parameters.AddWithValue("$active", model.IsActive ? 1 : 0);
         command.Parameters.AddWithValue("$updated", StoreTime(model.UpdatedAt));
+        command.Parameters.AddWithValue("$validationStatus", model.ValidationStatus);
     }
 
-    private static ModelPackageConfiguration MapModel(SqliteDataReader reader) => new(Guid.Parse(reader.GetString(0)), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetString(5), reader.GetString(6), reader.GetString(7), reader.GetString(8), reader.GetInt64(9) != 0, ReadTime(reader.GetString(10)));
+    private static ModelPackageConfiguration MapModel(SqliteDataReader reader) =>
+        new ModelPackageConfiguration(Guid.Parse(reader.GetString(0)), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetString(5), reader.GetString(6), reader.GetString(7), reader.GetString(8), reader.GetInt64(9) != 0, ReadTime(reader.GetString(10)))
+        {
+            ValidationStatus = reader.GetString(11)
+        };
+
+    private static async Task<ModelPackageConfiguration?> GetModelAsync(SqliteConnection connection, SqliteTransaction transaction, Guid packageId, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT PackageId, Purpose, Name, Version, OnnxRelativePath, LabelsJson, Sha256, License, Source, IsActive, UpdatedAt, ValidationStatus FROM ModelPackages WHERE PackageId = $id;";
+        command.Parameters.AddWithValue("$id", packageId.ToString("D"));
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        return await reader.ReadAsync(cancellationToken).ConfigureAwait(false) ? MapModel(reader) : null;
+    }
+
+    private static async Task<ModelPackageConfiguration?> GetActiveModelAsync(SqliteConnection connection, SqliteTransaction transaction, string purpose, CancellationToken cancellationToken)
+    {
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT PackageId, Purpose, Name, Version, OnnxRelativePath, LabelsJson, Sha256, License, Source, IsActive, UpdatedAt, ValidationStatus FROM ModelPackages WHERE Purpose = $purpose AND IsActive = 1;";
+        command.Parameters.AddWithValue("$purpose", purpose);
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        return await reader.ReadAsync(cancellationToken).ConfigureAwait(false) ? MapModel(reader) : null;
+    }
 
     private static void ValidateNormalizedPolygon(string json)
     {

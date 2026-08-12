@@ -11,6 +11,8 @@ coverage/
 # Local runtime data and logs
 Data/
 Logs/
+models/*
+!models/README.md
 
 # IDE state
 .vs/

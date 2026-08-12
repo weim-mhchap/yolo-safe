@@ -6,6 +6,7 @@ namespace YoloSafe.Infrastructure.Persistence;
 public sealed class SchemaMigrator
 {
     private const int InitialSchemaVersion = 1;
+    private const int ModelValidationStatusSchemaVersion = 2;
     private readonly SqliteDatabase _database;
 
     public SchemaMigrator(SqliteDatabase database) => _database = database ?? throw new ArgumentNullException(nameof(database));
@@ -26,11 +27,22 @@ public sealed class SchemaMigrator
         versionTable.CommandText = "CREATE TABLE IF NOT EXISTS SchemaVersions (Version INTEGER NOT NULL PRIMARY KEY, AppliedAt TEXT NOT NULL);";
         await versionTable.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
 
-        if (await IsVersionAppliedAsync(connection, InitialSchemaVersion, cancellationToken).ConfigureAwait(false))
+        if (!await IsVersionAppliedAsync(connection, InitialSchemaVersion, cancellationToken).ConfigureAwait(false))
         {
-            return;
+            await ApplyInitialSchemaAsync(connection, cancellationToken).ConfigureAwait(false);
         }
 
+        if (!await IsVersionAppliedAsync(connection, ModelValidationStatusSchemaVersion, cancellationToken).ConfigureAwait(false))
+        {
+            await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+            await ExecuteAsync(connection, transaction, "ALTER TABLE ModelPackages ADD COLUMN ValidationStatus TEXT NOT NULL DEFAULT 'BaselineOnly';", cancellationToken).ConfigureAwait(false);
+            await RecordVersionAsync(connection, transaction, ModelValidationStatusSchemaVersion, cancellationToken).ConfigureAwait(false);
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task ApplyInitialSchemaAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    {
         await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         await ExecuteAsync(connection, transaction, @"
 CREATE TABLE IF NOT EXISTS VideoSources (
@@ -65,12 +77,7 @@ CREATE INDEX IF NOT EXISTS IX_AlarmEvents_Disposition ON AlarmEvents(Disposition
 CREATE INDEX IF NOT EXISTS IX_DetectionZones_Source ON DetectionZones(VideoSourceId);
 CREATE UNIQUE INDEX IF NOT EXISTS UX_ModelPackages_ActivePurpose ON ModelPackages(Purpose) WHERE IsActive = 1;", cancellationToken).ConfigureAwait(false);
 
-        await using var version = connection.CreateCommand();
-        version.Transaction = transaction;
-        version.CommandText = "INSERT INTO SchemaVersions (Version, AppliedAt) VALUES ($version, $appliedAt);";
-        version.Parameters.AddWithValue("$version", InitialSchemaVersion);
-        version.Parameters.AddWithValue("$appliedAt", DateTimeOffset.UtcNow.ToString("O"));
-        await version.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+        await RecordVersionAsync(connection, transaction, InitialSchemaVersion, cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -96,5 +103,15 @@ CREATE UNIQUE INDEX IF NOT EXISTS UX_ModelPackages_ActivePurpose ON ModelPackage
         command.Transaction = transaction;
         command.CommandText = sql;
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task RecordVersionAsync(SqliteConnection connection, SqliteTransaction transaction, int schemaVersion, CancellationToken cancellationToken)
+    {
+        await using var version = connection.CreateCommand();
+        version.Transaction = transaction;
+        version.CommandText = "INSERT INTO SchemaVersions (Version, AppliedAt) VALUES ($version, $appliedAt);";
+        version.Parameters.AddWithValue("$version", schemaVersion);
+        version.Parameters.AddWithValue("$appliedAt", DateTimeOffset.UtcNow.ToString("O"));
+        await version.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 }
