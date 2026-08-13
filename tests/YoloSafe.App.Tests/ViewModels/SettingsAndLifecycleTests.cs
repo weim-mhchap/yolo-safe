@@ -73,6 +73,24 @@ public sealed class SettingsAndLifecycleTests
     }
 
     [Fact]
+    public async Task SuccessfulSave_RaisesRestartPromptRequest_ButInvalidSettingsDoNot()
+    {
+        var viewModel = new SettingsViewModel(AppConfiguration.CreateDefault(), []);
+        var savedCount = 0;
+        viewModel.SettingsSaved += (_, _) => savedCount++;
+
+        viewModel.RetentionDays = 0;
+        await viewModel.SaveCommand.ExecuteAsync(null);
+        Assert.Equal(0, savedCount);
+
+        viewModel.RetentionDays = 90;
+        await viewModel.SaveCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, savedCount);
+        Assert.Contains("重启", viewModel.SaveStatus);
+    }
+
+    [Fact]
     public async Task ShutdownStopsPipelineThenRetentionThenDatabase()
     {
         var calls = new List<string>();

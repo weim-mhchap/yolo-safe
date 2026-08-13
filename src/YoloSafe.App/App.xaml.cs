@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows;
 using NLog;
 using YoloSafe.App.Bootstrap;
@@ -18,7 +19,9 @@ public partial class App : Application
         {
             LogManager.Setup().LoadConfigurationFromFile(Path.Combine(AppContext.BaseDirectory, "NLog.config"));
             _runtime = await new AppBootstrapper().InitializeAsync(new WpfUiDispatcher(Dispatcher));
-            var window = new MainWindow(() => _runtime.Lifecycle.ShutdownAsync())
+            var window = new MainWindow(
+                () => _runtime.Lifecycle.ShutdownAsync(),
+                RestartCurrentProcess)
             {
                 DataContext = _runtime.MainViewModel
             };
@@ -31,6 +34,21 @@ public partial class App : Application
             MessageBox.Show($"YOLO Safe 启动失败：{exception.Message}", "启动失败", MessageBoxButton.OK, MessageBoxImage.Error);
             Shutdown(-1);
         }
+    }
+
+    private static void RestartCurrentProcess()
+    {
+        var executablePath = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(executablePath))
+        {
+            throw new InvalidOperationException("无法确定当前程序的可执行文件路径。");
+        }
+
+        Process.Start(new ProcessStartInfo(executablePath)
+        {
+            UseShellExecute = true,
+            WorkingDirectory = AppContext.BaseDirectory
+        });
     }
 
 }

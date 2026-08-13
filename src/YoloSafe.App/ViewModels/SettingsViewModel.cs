@@ -32,6 +32,8 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private int diskWarningMegabytes;
     [ObservableProperty] private string saveStatus = "设置修改后点击保存；连接期间的修改下次连接生效";
 
+    public event EventHandler? SettingsSaved;
+
     public SettingsViewModel(
         AppConfiguration configuration,
         IEnumerable<FixedModelStatus> models,
@@ -155,6 +157,7 @@ public partial class SettingsViewModel : ObservableObject
             ];
         }
         if (_store is not null) await _store.SaveAsync(_configuration, cancellationToken);
-        SaveStatus = "设置已保存；下次连接生效";
+        SaveStatus = "设置已保存；重启程序后生效";
+        SettingsSaved?.Invoke(this, EventArgs.Empty);
     }
 }
