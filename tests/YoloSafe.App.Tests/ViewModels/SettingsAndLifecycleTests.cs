@@ -91,6 +91,28 @@ public sealed class SettingsAndLifecycleTests
     }
 
     [Fact]
+    public async Task Save_PersistsHorizontalMirrorSetting()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "yolo-safe-settings-tests", Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(directory, "appsettings.json");
+        var store = new AppConfigurationStore(path);
+        var viewModel = new SettingsViewModel(AppConfiguration.CreateDefault(), [], store);
+
+        try
+        {
+            viewModel.HorizontalMirrorEnabled = true;
+            await viewModel.SaveCommand.ExecuteAsync(null);
+
+            var saved = await store.LoadAsync();
+            Assert.True(saved.HorizontalMirrorEnabled);
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task ShutdownStopsPipelineThenRetentionThenDatabase()
     {
         var calls = new List<string>();

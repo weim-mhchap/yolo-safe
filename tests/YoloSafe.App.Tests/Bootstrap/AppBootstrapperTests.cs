@@ -17,7 +17,8 @@ public sealed class AppBootstrapperTests
         await File.WriteAllTextAsync(settingsPath, JsonSerializer.Serialize(new AppConfiguration
         {
             DatabasePath = databasePath,
-            ModelRoot = Path.Combine(root, "Models")
+            ModelRoot = Path.Combine(root, "Models"),
+            HorizontalMirrorEnabled = true
         }));
 
         var runtime = await new AppBootstrapper(settingsPath).InitializeAsync(new ImmediateUiDispatcher());
@@ -26,6 +27,7 @@ public sealed class AppBootstrapperTests
             Assert.True(File.Exists(databasePath));
             Assert.False(runtime.MainViewModel.LiveMonitor.IsDetectionAvailable);
             Assert.True(runtime.MainViewModel.LiveMonitor.ConnectCommand.CanExecute(null));
+            Assert.True(runtime.MainViewModel.LiveMonitor.IsHorizontallyMirrored);
             Assert.Equal(2, runtime.MainViewModel.Settings.Models.Count);
             Assert.All(runtime.MainViewModel.Settings.Models, status => Assert.False(status.IsValid));
         }

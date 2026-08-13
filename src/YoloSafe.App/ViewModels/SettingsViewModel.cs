@@ -16,6 +16,7 @@ public partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private string sourceType;
     [ObservableProperty] private string sourceAddress;
     [ObservableProperty] private int usbDeviceIndex;
+    [ObservableProperty] private bool horizontalMirrorEnabled;
     [ObservableProperty] private CameraDeviceInfo? selectedCamera;
     [ObservableProperty] private string cameraStatus = string.Empty;
     [ObservableProperty] private string inferenceDevice;
@@ -47,6 +48,7 @@ public partial class SettingsViewModel : ObservableObject
         SourceType = configuration.SourceType;
         SourceAddress = configuration.SourceAddress;
         UsbDeviceIndex = configuration.UsbDeviceIndex;
+        HorizontalMirrorEnabled = configuration.HorizontalMirrorEnabled;
         InferenceDevice = configuration.InferenceDevice;
         AllowCpuFallback = configuration.AllowCpuFallback;
         ConfidenceThreshold = configuration.ConfidenceThreshold;
@@ -132,6 +134,7 @@ public partial class SettingsViewModel : ObservableObject
         _configuration.SourceType = SourceType;
         _configuration.SourceAddress = SourceAddress.Trim();
         _configuration.UsbDeviceIndex = UsbDeviceIndex;
+        _configuration.HorizontalMirrorEnabled = HorizontalMirrorEnabled;
         _configuration.InferenceDevice = InferenceDevice;
         _configuration.AllowCpuFallback = AllowCpuFallback;
         _configuration.ConfidenceThreshold = (float)Math.Clamp(ConfidenceThreshold, 0, 1);

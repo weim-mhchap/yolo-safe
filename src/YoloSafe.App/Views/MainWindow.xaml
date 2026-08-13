@@ -9,11 +9,13 @@
     Height="900"
     MinWidth="1100"
     MinHeight="700"
+    Icon="/Assets/AppIcon.ico"
     Background="{StaticResource AppBackground}"
     Closing="Window_Closing"
     WindowStartupLocation="CenterScreen">
     <Window.Resources>
         <conv:NormalizedCoordinateConverter x:Key="NormalizedCoordinate" />
+        <conv:MirroredNormalizedLeftConverter x:Key="MirroredNormalizedLeft" />
         <conv:StringToVisibilityConverter x:Key="StringToVisibilityConverter" />
         <conv:InverseBooleanToVisibilityConverter x:Key="InverseBooleanToVisibilityConverter" />
     </Window.Resources>
@@ -88,27 +90,23 @@
                                 <StackPanel Grid.Column="1" Orientation="Horizontal">
                                     <TextBlock Margin="12,0" Foreground="{StaticResource TextSecondary}" Text="{Binding LiveMonitor.PreviewFps, StringFormat=预览 {0:F1} FPS}" />
                                     <TextBlock Foreground="{StaticResource TextSecondary}" Text="{Binding LiveMonitor.InferenceFps, StringFormat=推理 {0:F1} FPS}" />
-                                    <CheckBox
-                                        Margin="16,0,0,0"
-                                        VerticalAlignment="Center"
-                                        Content="左右镜像"
-                                        IsChecked="{Binding LiveMonitor.IsHorizontallyMirrored}" />
                                 </StackPanel>
                             </Grid>
                             <Border Grid.Row="1" Margin="0,12" Background="Black" BorderBrush="{StaticResource PanelBorder}" BorderThickness="1" CornerRadius="6" ClipToBounds="True">
                                 <Grid>
                                     <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" Text="系统尚未初始化" Visibility="{Binding LiveMonitor.HasPreview, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
                                     <Viewbox Stretch="Uniform">
-                                      <Grid Width="{Binding LiveMonitor.FrameWidth}" Height="{Binding LiveMonitor.FrameHeight}" RenderTransformOrigin="0.5,0.5">
-                                        <Grid.RenderTransform>
-                                            <ScaleTransform ScaleX="{Binding LiveMonitor.PreviewScaleX}" />
-                                        </Grid.RenderTransform>
-                                        <Image Stretch="Fill" Source="{Binding LiveMonitor.PreviewImage}" />
+                                      <Grid Width="{Binding LiveMonitor.FrameWidth}" Height="{Binding LiveMonitor.FrameHeight}">
+                                        <Image Stretch="Fill" Source="{Binding LiveMonitor.PreviewImage}" RenderTransformOrigin="0.5,0.5">
+                                            <Image.RenderTransform>
+                                                <ScaleTransform ScaleX="{Binding LiveMonitor.PreviewScaleX}" />
+                                            </Image.RenderTransform>
+                                        </Image>
                                         <ItemsControl x:Name="OverlayItems" ItemsSource="{Binding LiveMonitor.Overlays}">
                                         <ItemsControl.ItemsPanel><ItemsPanelTemplate><Canvas /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
                                         <ItemsControl.ItemContainerStyle>
                                             <Style TargetType="ContentPresenter">
-                                                <Setter Property="Canvas.Left"><Setter.Value><MultiBinding Converter="{StaticResource NormalizedCoordinate}"><Binding Path="Left" /><Binding ElementName="OverlayItems" Path="ActualWidth" /></MultiBinding></Setter.Value></Setter>
+                                                <Setter Property="Canvas.Left"><Setter.Value><MultiBinding Converter="{StaticResource MirroredNormalizedLeft}"><Binding Path="Left" /><Binding Path="Width" /><Binding ElementName="OverlayItems" Path="ActualWidth" /><Binding Path="DataContext.LiveMonitor.IsHorizontallyMirrored" RelativeSource="{RelativeSource AncestorType=Window}" /></MultiBinding></Setter.Value></Setter>
                                                 <Setter Property="Canvas.Top"><Setter.Value><MultiBinding Converter="{StaticResource NormalizedCoordinate}"><Binding Path="Top" /><Binding ElementName="OverlayItems" Path="ActualHeight" /></MultiBinding></Setter.Value></Setter>
                                             </Style>
                                         </ItemsControl.ItemContainerStyle>
@@ -259,6 +257,10 @@
                                             ToolTip="{Binding Settings.CameraStatus}" />
                                     </StackPanel>
                                 </UniformGrid>
+                                <CheckBox
+                                    Margin="0,12,0,0"
+                                    Content="实时画面左右镜像"
+                                    IsChecked="{Binding Settings.HorizontalMirrorEnabled}" />
                             </StackPanel>
                         </Border>
                         <Border Margin="0,0,0,12" Style="{StaticResource Panel}">

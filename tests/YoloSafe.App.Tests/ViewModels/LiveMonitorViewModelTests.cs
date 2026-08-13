@@ -56,18 +56,13 @@ public sealed class LiveMonitorViewModelTests
     }
 
     [Fact]
-    public void HorizontalMirror_ChangesLivePreviewScaleAndCanBeRestored()
+    public void HorizontalMirror_FromConfiguration_ChangesLivePreviewScale()
     {
         var viewModel = new LiveMonitorViewModel(
-            new FakePipelineController(), new RecordingDispatcher(), true, "模型已就绪");
+            new FakePipelineController(), new RecordingDispatcher(), true, "模型已就绪", true);
 
-        Assert.Equal(1, viewModel.PreviewScaleX);
-
-        viewModel.IsHorizontallyMirrored = true;
+        Assert.True(viewModel.IsHorizontallyMirrored);
         Assert.Equal(-1, viewModel.PreviewScaleX);
-
-        viewModel.IsHorizontallyMirrored = false;
-        Assert.Equal(1, viewModel.PreviewScaleX);
     }
 
     [Fact]

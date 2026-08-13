@@ -68,7 +68,12 @@ public sealed class AppBootstrapper
         retention.Start();
         var lifecycle = new ApplicationLifecycle(controller, retention, new DatabaseShutdownStep());
 
-        var live = new LiveMonitorViewModel(controller, dispatcher, fixedModelsValid, modelStatusText);
+        var live = new LiveMonitorViewModel(
+            controller,
+            dispatcher,
+            fixedModelsValid,
+            modelStatusText,
+            configuration.HorizontalMirrorEnabled);
         var history = new AlarmHistoryViewModel(
             alarmRepository, dispatcher, paths.DataDirectory, new SnapshotPreviewService());
         var settings = new SettingsViewModel(

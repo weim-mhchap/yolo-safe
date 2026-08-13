@@ -38,12 +38,18 @@ public partial class LiveMonitorViewModel : ObservableObject
     [ObservableProperty] private bool isHorizontallyMirrored;
     [ObservableProperty] private double previewScaleX = 1;
 
-    public LiveMonitorViewModel(IPipelineController controller, IUiDispatcher dispatcher, bool detectionAvailable, string modelStatus)
+    public LiveMonitorViewModel(
+        IPipelineController controller,
+        IUiDispatcher dispatcher,
+        bool detectionAvailable,
+        string modelStatus,
+        bool isHorizontallyMirrored = false)
     {
         _controller = controller;
         _dispatcher = dispatcher;
         _modelStatus = modelStatus;
         IsDetectionAvailable = detectionAvailable;
+        IsHorizontallyMirrored = isHorizontallyMirrored;
         PersistentError = detectionAvailable ? string.Empty : modelStatus;
         controller.PreviewAvailable += OnPreview;
         controller.OverlayAvailable += OnOverlay;

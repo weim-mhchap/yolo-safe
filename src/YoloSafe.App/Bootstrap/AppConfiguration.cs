@@ -11,6 +11,7 @@ public sealed class AppConfiguration
     public string SourceType { get; set; } = "File";
     public string SourceAddress { get; set; } = "Samples/demo.mp4";
     public int UsbDeviceIndex { get; set; }
+    public bool HorizontalMirrorEnabled { get; set; }
     public string InferenceDevice { get; set; } = "Auto";
     public bool AllowCpuFallback { get; set; } = true;
     public float ConfidenceThreshold { get; set; } = .5f;
