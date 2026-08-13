@@ -9,6 +9,15 @@ namespace YoloSafe.App.Tests.ViewModels;
 public sealed class SettingsAndLifecycleTests
 {
     [Fact]
+    public void CameraDevice_UsesFriendlyNameForComboBoxDisplay()
+    {
+        var camera = new CameraDeviceInfo(1, "Logitech Webcam C930e");
+
+        Assert.Equal("Logitech Webcam C930e", camera.DisplayName);
+        Assert.Equal("Logitech Webcam C930e", camera.ToString());
+    }
+
+    [Fact]
     public void ZoneEditor_NormalizesAndClampsPixelCoordinates()
     {
         var viewModel = new ZoneEditorViewModel();

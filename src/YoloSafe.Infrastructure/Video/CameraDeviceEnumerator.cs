@@ -5,7 +5,9 @@ namespace YoloSafe.Infrastructure.Video;
 
 public sealed record CameraDeviceInfo(int Index, string Name)
 {
-    public string DisplayName => $"{Name}（设备 {Index}）";
+    public string DisplayName => Name;
+
+    public override string ToString() => DisplayName;
 }
 
 public interface ICameraDeviceEnumerator
@@ -49,16 +51,15 @@ public sealed class DirectShowCameraDeviceEnumerator : ICameraDeviceEnumerator
                 {
                     var propertyBagId = PropertyBagId;
                     moniker.BindToStorage(null!, null!, ref propertyBagId, out propertyBagObject);
-                    var value = new object();
-                    var name = ((IPropertyBag)propertyBagObject).Read("FriendlyName", ref value, IntPtr.Zero) == 0
+                    var name = ((IPropertyBag)propertyBagObject).Read("FriendlyName", out var value, IntPtr.Zero) == 0
                         ? value?.ToString()
                         : null;
                     devices.Add(new CameraDeviceInfo(devices.Count,
-                        string.IsNullOrWhiteSpace(name) ? $"摄像头 {devices.Count}" : name));
+                        string.IsNullOrWhiteSpace(name) ? "未识别名称的摄像头" : name.Trim()));
                 }
                 catch (Exception) when (OperatingSystem.IsWindows())
                 {
-                    devices.Add(new CameraDeviceInfo(devices.Count, $"摄像头 {devices.Count}"));
+                    devices.Add(new CameraDeviceInfo(devices.Count, "未识别名称的摄像头"));
                 }
                 finally
                 {
@@ -95,7 +96,7 @@ public sealed class DirectShowCameraDeviceEnumerator : ICameraDeviceEnumerator
     private interface IPropertyBag
     {
         [PreserveSig]
-        int Read([MarshalAs(UnmanagedType.LPWStr)] string propertyName, [In, Out, MarshalAs(UnmanagedType.Struct)] ref object value, IntPtr errorLog);
+        int Read([MarshalAs(UnmanagedType.LPWStr)] string propertyName, [Out, MarshalAs(UnmanagedType.Struct)] out object value, IntPtr errorLog);
 
         [PreserveSig]
         int Write([MarshalAs(UnmanagedType.LPWStr)] string propertyName, [In, MarshalAs(UnmanagedType.Struct)] ref object value);
