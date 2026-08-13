@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Threading;
 using NLog;
 using YoloSafe.App.Bootstrap;
 using YoloSafe.App.Services;
@@ -12,6 +13,7 @@ public partial class App : Application
     private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
     private AppRuntime? _runtime;
     private bool _allowClose;
+    private Task? _shutdownTask;
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -33,25 +35,33 @@ public partial class App : Application
         }
     }
 
-    private async void OnMainWindowClosing(object? sender, CancelEventArgs e)
+    private void OnMainWindowClosing(object? sender, CancelEventArgs e)
     {
-        if (_allowClose || _runtime is null) return;
+        // MainWindow's confirmation handler runs first. Respect a user cancellation.
+        if (e.Cancel || _allowClose || _runtime is null || sender is not Window window) return;
+
         e.Cancel = true;
+        _shutdownTask ??= ShutdownAndCloseAsync(window);
+    }
+
+    private async Task ShutdownAndCloseAsync(Window window)
+    {
         try
         {
-            await _runtime.Lifecycle.ShutdownAsync();
-            _allowClose = true;
-            if (sender is Window window)
-            {
-                window.Closing -= OnMainWindowClosing;
-                window.Close();
-            }
+            await _runtime!.Lifecycle.ShutdownAsync();
         }
         catch (Exception exception)
         {
             Logger.Error(exception, "Ordered shutdown failed.");
-            _allowClose = true;
-            if (sender is Window window) window.Close();
         }
+
+        // Even when ShutdownAsync completes synchronously, never call Close from the active
+        // Closing event stack. Queue the final close after WPF finishes the cancelled close.
+        await window.Dispatcher.InvokeAsync(() =>
+        {
+            _allowClose = true;
+            window.Closing -= OnMainWindowClosing;
+            window.Close();
+        }, DispatcherPriority.ApplicationIdle);
     }
 }
