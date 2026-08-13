@@ -88,13 +88,21 @@
                                 <StackPanel Grid.Column="1" Orientation="Horizontal">
                                     <TextBlock Margin="12,0" Foreground="{StaticResource TextSecondary}" Text="{Binding LiveMonitor.PreviewFps, StringFormat=预览 {0:F1} FPS}" />
                                     <TextBlock Foreground="{StaticResource TextSecondary}" Text="{Binding LiveMonitor.InferenceFps, StringFormat=推理 {0:F1} FPS}" />
+                                    <CheckBox
+                                        Margin="16,0,0,0"
+                                        VerticalAlignment="Center"
+                                        Content="左右镜像"
+                                        IsChecked="{Binding LiveMonitor.IsHorizontallyMirrored}" />
                                 </StackPanel>
                             </Grid>
                             <Border Grid.Row="1" Margin="0,12" Background="Black" BorderBrush="{StaticResource PanelBorder}" BorderThickness="1" CornerRadius="6" ClipToBounds="True">
                                 <Grid>
                                     <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" Text="系统尚未初始化" Visibility="{Binding LiveMonitor.HasPreview, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
                                     <Viewbox Stretch="Uniform">
-                                      <Grid Width="{Binding LiveMonitor.FrameWidth}" Height="{Binding LiveMonitor.FrameHeight}">
+                                      <Grid Width="{Binding LiveMonitor.FrameWidth}" Height="{Binding LiveMonitor.FrameHeight}" RenderTransformOrigin="0.5,0.5">
+                                        <Grid.RenderTransform>
+                                            <ScaleTransform ScaleX="{Binding LiveMonitor.PreviewScaleX}" />
+                                        </Grid.RenderTransform>
                                         <Image Stretch="Fill" Source="{Binding LiveMonitor.PreviewImage}" />
                                         <ItemsControl x:Name="OverlayItems" ItemsSource="{Binding LiveMonitor.Overlays}">
                                         <ItemsControl.ItemsPanel><ItemsPanelTemplate><Canvas /></ItemsPanelTemplate></ItemsControl.ItemsPanel>

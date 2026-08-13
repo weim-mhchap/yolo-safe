@@ -35,6 +35,8 @@ public partial class LiveMonitorViewModel : ObservableObject
     [ObservableProperty] private double endToEndMs;
     [ObservableProperty] private int queueDepth;
     [ObservableProperty] private long droppedFrames;
+    [ObservableProperty] private bool isHorizontallyMirrored;
+    [ObservableProperty] private double previewScaleX = 1;
 
     public LiveMonitorViewModel(IPipelineController controller, IUiDispatcher dispatcher, bool detectionAvailable, string modelStatus)
     {
@@ -52,6 +54,8 @@ public partial class LiveMonitorViewModel : ObservableObject
 
     public ObservableCollection<OverlayItem> Overlays { get; } = [];
     public ObservableCollection<AlarmCard> RecentAlarms { get; } = [];
+
+    partial void OnIsHorizontallyMirroredChanged(bool value) => PreviewScaleX = value ? -1 : 1;
 
     [RelayCommand(CanExecute = nameof(CanConnect))]
     private async Task ConnectAsync()
