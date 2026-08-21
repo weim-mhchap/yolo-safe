@@ -11,6 +11,16 @@ public sealed class AlarmRepository : IAlarmRepository
 
     public AlarmRepository(SqliteDatabase database) => _database = database ?? throw new ArgumentNullException(nameof(database));
 
+    public async Task<AlarmEvent?> GetAsync(Guid eventId, CancellationToken cancellationToken = default)
+    {
+        await using var connection = await _database.OpenAsync(cancellationToken).ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT EventId, VideoSourceId, TrackId, ViolationType, FirstSeenAt, TriggeredAt, EndedAt, MaximumConfidence, StrategyProfileSnapshot, ModelManifestSnapshot, SnapshotRelativePath, EvidenceSaved, Disposition, DispositionBy, DisposedAt FROM AlarmEvents WHERE EventId = $id LIMIT 1;";
+        command.Parameters.AddWithValue("$id", eventId.ToString("D"));
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
+        return await reader.ReadAsync(cancellationToken).ConfigureAwait(false) ? MapAlarm(reader) : null;
+    }
+
     public async Task InsertAsync(AlarmEvent alarmEvent, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(alarmEvent);

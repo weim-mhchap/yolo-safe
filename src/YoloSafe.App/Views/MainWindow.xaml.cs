@@ -71,7 +71,7 @@ public partial class MainWindow : Window
         {
             var shouldExit = StyledMessageDialog.Confirm(
                 "退出程序",
-                "确定要退出 YOLO Safe 工业安全监控吗？\n退出后将停止实时监控和检测任务。");
+                "确定要退出 YOLO Safe 安全监控吗？\n退出后将停止实时监控和检测任务。");
             if (!shouldExit)
             {
                 e.Cancel = true;

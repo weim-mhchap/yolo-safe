@@ -43,7 +43,7 @@ public partial class App : Application
         {
             throw new InvalidOperationException("无法确定当前程序的可执行文件路径。");
         }
-
+        // 启动一个新的进程来运行当前应用程序的可执行文件
         Process.Start(new ProcessStartInfo(executablePath)
         {
             UseShellExecute = true,

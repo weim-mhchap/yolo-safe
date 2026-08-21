@@ -18,7 +18,10 @@ public sealed record DetectionZoneConfiguration(
     string Name,
     string NormalizedPolygonJson,
     bool Enabled,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    string StrategyTypesJson = "[\"Phone\",\"Helmet\"]",
+    string StrokeColor = "#32D6F4",
+    string StrokeStyle = "Dashed");
 
 /// <summary>Metadata for a locally installed detection model package.</summary>
 public sealed record ModelPackageConfiguration(

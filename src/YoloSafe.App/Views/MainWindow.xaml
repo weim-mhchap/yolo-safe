@@ -2,22 +2,28 @@
     x:Class="YoloSafe.App.Views.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:conv="clr-namespace:YoloSafe.App.Converters"
     xmlns:controls="clr-namespace:YoloSafe.App.Controls"
-    Title="YOLO Safe 工业安全监控"
+    xmlns:conv="clr-namespace:YoloSafe.App.Converters"
+    Title="YOLO Safe 安全监控"
     Width="1440"
-    Height="900"
+    Height="800"
     MinWidth="1100"
     MinHeight="700"
     Icon="/Assets/AppIcon.ico"
     Background="{StaticResource AppBackground}"
     Closing="Window_Closing"
-    WindowStartupLocation="CenterScreen">
+    WindowStartupLocation="CenterScreen"
+    WindowState="Maximized">
     <Window.Resources>
         <conv:NormalizedCoordinateConverter x:Key="NormalizedCoordinate" />
         <conv:MirroredNormalizedLeftConverter x:Key="MirroredNormalizedLeft" />
         <conv:StringToVisibilityConverter x:Key="StringToVisibilityConverter" />
         <conv:InverseBooleanToVisibilityConverter x:Key="InverseBooleanToVisibilityConverter" />
+        <Style x:Key="CenteredDataGridText" TargetType="TextBlock">
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextAlignment" Value="Center" />
+        </Style>
     </Window.Resources>
     <Grid Margin="16">
         <Grid.RowDefinitions>
@@ -33,28 +39,58 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <StackPanel Orientation="Horizontal">
-                <TextBlock VerticalAlignment="Center" FontSize="23" FontWeight="SemiBold" Text="YOLO Safe" />
-                <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" Text="单路离线智能安全监控" />
+                <TextBlock
+                    VerticalAlignment="Center"
+                    FontSize="23"
+                    FontWeight="SemiBold"
+                    Text="YOLO Safe" />
+                <TextBlock
+                    Margin="12,0,0,0"
+                    VerticalAlignment="Center"
+                    Foreground="{StaticResource TextSecondary}"
+                    Text="单路离线智能安全监控" />
             </StackPanel>
-            <StackPanel Grid.Column="1" HorizontalAlignment="Center" Orientation="Horizontal">
-                <Button Margin="4,0" Command="{Binding NavigateCommand}" CommandParameter="Live"><TextBlock Text="实时监控" /></Button>
-                <Button Margin="4,0" Command="{Binding NavigateCommand}" CommandParameter="History"><TextBlock Text="报警历史" /></Button>
-                <Button Margin="4,0" Command="{Binding NavigateCommand}" CommandParameter="Settings"><TextBlock Text="系统设置" /></Button>
+            <StackPanel
+                Grid.Column="1"
+                HorizontalAlignment="Center"
+                Orientation="Horizontal">
+                <Button
+                    Margin="4,0"
+                    Command="{Binding NavigateCommand}"
+                    CommandParameter="Live">
+                    <TextBlock Text="实时监控" />
+                </Button>
+                <Button
+                    Margin="4,0"
+                    Command="{Binding NavigateCommand}"
+                    CommandParameter="History">
+                    <TextBlock Text="报警历史" />
+                </Button>
+                <Button
+                    Margin="4,0"
+                    Command="{Binding NavigateCommand}"
+                    CommandParameter="Settings">
+                    <TextBlock Text="系统设置" />
+                </Button>
             </StackPanel>
             <StackPanel Grid.Column="2" Orientation="Horizontal">
                 <Border Style="{StaticResource StatusTagBorder}" Tag="{Binding LiveMonitor.VideoStatus}">
                     <TextBlock Style="{StaticResource StatusTagText}" Text="{Binding LiveMonitor.VideoStatus}" />
                 </Border>
-                <TextBlock Margin="12,0,0,0" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" Text="{Binding LiveMonitor.RuntimeDevice}" />
+                <TextBlock
+                    Margin="12,0,0,0"
+                    VerticalAlignment="Center"
+                    Foreground="{StaticResource TextSecondary}"
+                    Text="{Binding LiveMonitor.RuntimeDevice}" />
             </StackPanel>
         </Grid>
 
         <TabControl
             Grid.Row="1"
             Margin="0,16,0,12"
+            controls:ComboBoxAssist.RouteFieldClicks="True"
             Background="Transparent"
             BorderThickness="0"
-            controls:ComboBoxAssist.RouteFieldClicks="True"
             SelectedIndex="{Binding SelectedPage}">
             <TabControl.Template>
                 <ControlTemplate TargetType="TabControl">
@@ -81,80 +117,212 @@
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
                             <Grid>
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
                                 <StackPanel Orientation="Horizontal">
-                                    <TextBlock FontSize="17" FontWeight="SemiBold" Text="实时画面" />
-                                    <TextBlock Margin="12,2,0,0" Foreground="{StaticResource TextSecondary}" Text="{Binding Settings.SourceName}" />
-                                    <TextBlock Margin="8,2,0,0" Foreground="{StaticResource TextSecondary}" Text="{Binding Settings.SourceType}" />
+                                    <TextBlock
+                                        FontSize="17"
+                                        FontWeight="SemiBold"
+                                        Text="实时画面" />
+                                    <TextBlock
+                                        Margin="12,2,0,0"
+                                        Foreground="{StaticResource TextSecondary}"
+                                        Text="{Binding Settings.SourceName}" />
+                                    <TextBlock
+                                        Margin="8,2,0,0"
+                                        Foreground="{StaticResource TextSecondary}"
+                                        Text="{Binding Settings.SourceType}" />
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                    <TextBlock Margin="12,0" Foreground="{StaticResource TextSecondary}" Text="{Binding LiveMonitor.PreviewFps, StringFormat=预览 {0:F1} FPS}" />
+                                    <TextBlock
+                                        Margin="12,0"
+                                        Foreground="{StaticResource TextSecondary}"
+                                        Text="{Binding LiveMonitor.PreviewFps, StringFormat=预览 {0:F1} FPS}" />
                                     <TextBlock Foreground="{StaticResource TextSecondary}" Text="{Binding LiveMonitor.InferenceFps, StringFormat=推理 {0:F1} FPS}" />
                                 </StackPanel>
                             </Grid>
-                            <Border Grid.Row="1" Margin="0,12" Background="Black" BorderBrush="{StaticResource PanelBorder}" BorderThickness="1" CornerRadius="6" ClipToBounds="True">
+                            <Border
+                                Grid.Row="1"
+                                Margin="0,12"
+                                Background="Black"
+                                BorderBrush="{StaticResource PanelBorder}"
+                                BorderThickness="1"
+                                ClipToBounds="True"
+                                CornerRadius="6">
                                 <Grid>
-                                    <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource TextSecondary}" Text="系统尚未初始化" Visibility="{Binding LiveMonitor.HasPreview, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+                                    <TextBlock
+                                        HorizontalAlignment="Center"
+                                        VerticalAlignment="Center"
+                                        Foreground="{StaticResource TextSecondary}"
+                                        Text="系统尚未初始化"
+                                        Visibility="{Binding LiveMonitor.HasPreview, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
                                     <Viewbox Stretch="Uniform">
-                                      <Grid Width="{Binding LiveMonitor.FrameWidth}" Height="{Binding LiveMonitor.FrameHeight}">
-                                        <Image Stretch="Fill" Source="{Binding LiveMonitor.PreviewImage}" RenderTransformOrigin="0.5,0.5">
-                                            <Image.RenderTransform>
+                                        <Grid
+                                            Width="{Binding LiveMonitor.FrameWidth}"
+                                            Height="{Binding LiveMonitor.FrameHeight}">
+                                            <Image
+                                                RenderTransformOrigin="0.5,0.5"
+                                                Source="{Binding LiveMonitor.PreviewImage}"
+                                                Stretch="Fill">
+                                                <Image.RenderTransform>
                                                 <ScaleTransform ScaleX="{Binding LiveMonitor.PreviewScaleX}" />
-                                            </Image.RenderTransform>
-                                        </Image>
-                                        <ItemsControl x:Name="OverlayItems" ItemsSource="{Binding LiveMonitor.Overlays}">
-                                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><Canvas /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                                        <ItemsControl.ItemContainerStyle>
-                                            <Style TargetType="ContentPresenter">
-                                                <Setter Property="Canvas.Left"><Setter.Value><MultiBinding Converter="{StaticResource MirroredNormalizedLeft}"><Binding Path="Left" /><Binding Path="Width" /><Binding ElementName="OverlayItems" Path="ActualWidth" /><Binding Path="DataContext.LiveMonitor.IsHorizontallyMirrored" RelativeSource="{RelativeSource AncestorType=Window}" /></MultiBinding></Setter.Value></Setter>
-                                                <Setter Property="Canvas.Top"><Setter.Value><MultiBinding Converter="{StaticResource NormalizedCoordinate}"><Binding Path="Top" /><Binding ElementName="OverlayItems" Path="ActualHeight" /></MultiBinding></Setter.Value></Setter>
-                                            </Style>
-                                        </ItemsControl.ItemContainerStyle>
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Border BorderBrush="{StaticResource WarningAmber}" BorderThickness="2" Background="Transparent">
-                                                    <Border.Width><MultiBinding Converter="{StaticResource NormalizedCoordinate}"><Binding Path="Width" /><Binding ElementName="OverlayItems" Path="ActualWidth" /></MultiBinding></Border.Width>
-                                                    <Border.Height><MultiBinding Converter="{StaticResource NormalizedCoordinate}"><Binding Path="Height" /><Binding ElementName="OverlayItems" Path="ActualHeight" /></MultiBinding></Border.Height>
-                                                    <TextBlock HorizontalAlignment="Left" VerticalAlignment="Top" Background="{StaticResource ElevatedBackground}" Foreground="{StaticResource WarningAmber}" Text="{Binding DisplayText}" />
-                                                </Border>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                      </Grid>
+                                                </Image.RenderTransform>
+                                            </Image>
+                                            <ItemsControl x:Name="OverlayItems" ItemsSource="{Binding LiveMonitor.Overlays}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <Canvas />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemContainerStyle>
+                                                    <Style TargetType="ContentPresenter">
+                                                        <Setter Property="Canvas.Left">
+                                                            <Setter.Value>
+                                                                <MultiBinding Converter="{StaticResource MirroredNormalizedLeft}">
+                                                                    <Binding Path="Left" />
+                                                                    <Binding Path="Width" />
+                                                                    <Binding ElementName="OverlayItems" Path="ActualWidth" />
+                                                                    <Binding Path="DataContext.LiveMonitor.IsHorizontallyMirrored" RelativeSource="{RelativeSource AncestorType=Window}" />
+                                                                </MultiBinding>
+                                                            </Setter.Value>
+                                                        </Setter>
+                                                        <Setter Property="Canvas.Top">
+                                                            <Setter.Value>
+                                                                <MultiBinding Converter="{StaticResource NormalizedCoordinate}">
+                                                                    <Binding Path="Top" />
+                                                                    <Binding ElementName="OverlayItems" Path="ActualHeight" />
+                                                                </MultiBinding>
+                                                            </Setter.Value>
+                                                        </Setter>
+                                                    </Style>
+                                                </ItemsControl.ItemContainerStyle>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border
+                                                            Background="Transparent"
+                                                            BorderBrush="{StaticResource WarningAmber}"
+                                                            BorderThickness="2">
+                                                            <Border.Width>
+                                                                <MultiBinding Converter="{StaticResource NormalizedCoordinate}">
+                                                                    <Binding Path="Width" />
+                                                                    <Binding ElementName="OverlayItems" Path="ActualWidth" />
+                                                                </MultiBinding>
+                                                            </Border.Width>
+                                                            <Border.Height>
+                                                                <MultiBinding Converter="{StaticResource NormalizedCoordinate}">
+                                                                    <Binding Path="Height" />
+                                                                    <Binding ElementName="OverlayItems" Path="ActualHeight" />
+                                                                </MultiBinding>
+                                                            </Border.Height>
+                                                            <TextBlock
+                                                                HorizontalAlignment="Left"
+                                                                VerticalAlignment="Top"
+                                                                Background="{StaticResource ElevatedBackground}"
+                                                                Foreground="{StaticResource WarningAmber}"
+                                                                Text="{Binding DisplayText}" />
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </Grid>
                                     </Viewbox>
                                 </Grid>
                             </Border>
-                            <Border Grid.Row="2" Margin="0,0,0,10" Padding="10" Background="{StaticResource ElevatedBackground}" CornerRadius="5" Visibility="{Binding LiveMonitor.PersistentError, Converter={StaticResource StringToVisibilityConverter}}">
-                                <TextBlock Foreground="{StaticResource WarningAmber}" Text="{Binding LiveMonitor.PersistentError}" TextWrapping="Wrap" />
+                            <Border
+                                Grid.Row="2"
+                                Margin="0,0,0,10"
+                                Padding="10"
+                                Background="{StaticResource ElevatedBackground}"
+                                CornerRadius="5"
+                                Visibility="{Binding LiveMonitor.PersistentError, Converter={StaticResource StringToVisibilityConverter}}">
+                                <TextBlock
+                                    Foreground="{StaticResource WarningAmber}"
+                                    Text="{Binding LiveMonitor.PersistentError}"
+                                    TextWrapping="Wrap" />
                             </Border>
                             <Grid Grid.Row="3">
-                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
                                 <StackPanel Orientation="Horizontal">
-                                    <Button Margin="0,0,8,0" Style="{StaticResource PrimaryButton}" Command="{Binding LiveMonitor.ConnectCommand}" Content="连接视频源" />
+                                    <Button
+                                        Margin="0,0,8,0"
+                                        Command="{Binding LiveMonitor.ConnectCommand}"
+                                        Content="连接视频源"
+                                        Style="{StaticResource PrimaryButton}" />
                                     <Button Command="{Binding LiveMonitor.DisconnectCommand}" Content="断开" />
                                 </StackPanel>
-                                <StackPanel Grid.Column="1" Margin="16,0" VerticalAlignment="Center" Orientation="Horizontal">
+                                <StackPanel
+                                    Grid.Column="1"
+                                    Margin="16,0"
+                                    VerticalAlignment="Center"
+                                    Orientation="Horizontal">
                                     <TextBlock Foreground="{StaticResource TextSecondary}" Text="{Binding LiveMonitor.QueueDepth, StringFormat=队列 {0}/1}" />
-                                    <TextBlock Margin="16,0,0,0" Foreground="{StaticResource TextSecondary}" Text="{Binding LiveMonitor.DroppedFrames, StringFormat=丢帧 {0}}" />
-                                    <TextBlock Margin="16,0,0,0" Foreground="{StaticResource TextSecondary}" Text="{Binding LiveMonitor.EndToEndMs, StringFormat=端到端 {0:F0} ms}" />
+                                    <TextBlock
+                                        Margin="16,0,0,0"
+                                        Foreground="{StaticResource TextSecondary}"
+                                        Text="{Binding LiveMonitor.DroppedFrames, StringFormat=丢帧 {0}}" />
+                                    <TextBlock
+                                        Margin="16,0,0,0"
+                                        Foreground="{StaticResource TextSecondary}"
+                                        Text="{Binding LiveMonitor.EndToEndMs, StringFormat=端到端 {0:F0} ms}" />
                                 </StackPanel>
-                                <StackPanel Grid.Column="2" VerticalAlignment="Center" Orientation="Horizontal"><TextBlock Foreground="{StaticResource TextSecondary}" Text="{Binding LiveMonitor.AverageLatencyMs, StringFormat=平均 {0:F0} ms}" /><TextBlock Margin="12,0,0,0" Foreground="{StaticResource TextSecondary}" Text="{Binding LiveMonitor.P95LatencyMs, StringFormat=P95 {0:F0} ms}" /></StackPanel>
+                                <StackPanel
+                                    Grid.Column="2"
+                                    VerticalAlignment="Center"
+                                    Orientation="Horizontal">
+                                    <TextBlock Foreground="{StaticResource TextSecondary}" Text="{Binding LiveMonitor.AverageLatencyMs, StringFormat=平均 {0:F0} ms}" />
+                                    <TextBlock
+                                        Margin="12,0,0,0"
+                                        Foreground="{StaticResource TextSecondary}"
+                                        Text="{Binding LiveMonitor.P95LatencyMs, StringFormat=P95 {0:F0} ms}" />
+                                </StackPanel>
                             </Grid>
                         </Grid>
                     </Border>
                     <Border Grid.Column="2" Style="{StaticResource Panel}">
                         <Grid>
-                            <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /></Grid.RowDefinitions>
-                            <TextBlock FontSize="17" FontWeight="SemiBold" Text="实时报警" />
-                            <ListBox Grid.Row="1" Margin="0,12,0,0" Background="Transparent" BorderThickness="0" ItemsSource="{Binding LiveMonitor.RecentAlarms}">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <TextBlock
+                                FontSize="17"
+                                FontWeight="SemiBold"
+                                Text="实时报警" />
+                            <ListBox
+                                Grid.Row="1"
+                                Margin="0,12,0,0"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                ItemsSource="{Binding LiveMonitor.RecentAlarms}">
                                 <ListBox.ItemTemplate>
                                     <DataTemplate>
-                                        <Border Margin="0,0,0,8" Padding="12" Background="{StaticResource ElevatedBackground}" BorderBrush="{StaticResource PanelBorder}" BorderThickness="1" CornerRadius="6">
+                                        <Border
+                                            Margin="0,0,0,8"
+                                            Padding="12"
+                                            Background="{StaticResource ElevatedBackground}"
+                                            BorderBrush="{StaticResource PanelBorder}"
+                                            BorderThickness="1"
+                                            CornerRadius="6">
                                             <StackPanel>
-                                                <TextBlock FontWeight="SemiBold" Foreground="{StaticResource ErrorRed}" Text="{Binding ViolationText}" />
-                                                <TextBlock Margin="0,6,0,0" Foreground="{StaticResource TextSecondary}" Text="{Binding TriggeredAt, StringFormat={}{0:yyyy-MM-dd HH:mm:ss}}" />
+                                                <TextBlock
+                                                    FontWeight="SemiBold"
+                                                    Foreground="{StaticResource ErrorRed}"
+                                                    Text="{Binding ViolationText}" />
+                                                <TextBlock
+                                                    Margin="0,6,0,0"
+                                                    Foreground="{StaticResource TextSecondary}"
+                                                    Text="{Binding TriggeredAt, StringFormat={}{0:yyyy-MM-dd HH:mm:ss}}" />
                                                 <TextBlock Margin="0,4,0,0" Text="{Binding Confidence, StringFormat=置信度 {0:P1}}" />
-                                                <TextBlock Margin="0,4,0,0" Foreground="{StaticResource TextSecondary}" Text="{Binding EvidenceStatus}" />
+                                                <TextBlock
+                                                    Margin="0,4,0,0"
+                                                    Foreground="{StaticResource TextSecondary}"
+                                                    Text="{Binding EvidenceStatus}" />
                                             </StackPanel>
                                         </Border>
                                     </DataTemplate>
@@ -168,43 +336,112 @@
             <TabItem>
                 <Border Style="{StaticResource Panel}">
                     <Grid>
-                        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
                         <StackPanel Orientation="Horizontal">
                             <TextBlock Margin="0,8,8,0" Text="视频源" />
                             <TextBox Width="120" Text="{Binding AlarmHistory.SelectedVideoSourceId}" />
                             <TextBlock Margin="0,8,8,0" Text="违规类型" />
-                            <ComboBox Width="160" ItemsSource="{Binding AlarmHistory.ViolationTypes}" SelectedItem="{Binding AlarmHistory.SelectedViolationType}" />
+                            <ComboBox
+                                Width="160"
+                                ItemsSource="{Binding AlarmHistory.ViolationTypes}"
+                                SelectedItem="{Binding AlarmHistory.SelectedViolationType}" />
                             <TextBlock Margin="16,8,8,0" Text="处置状态" />
-                            <ComboBox Width="160" ItemsSource="{Binding AlarmHistory.Dispositions}" SelectedItem="{Binding AlarmHistory.SelectedDisposition}" />
+                            <ComboBox
+                                Width="160"
+                                ItemsSource="{Binding AlarmHistory.Dispositions}"
+                                SelectedItem="{Binding AlarmHistory.SelectedDisposition}" />
                             <TextBlock Margin="16,8,8,0" Text="起始时间" />
-                            <TextBox Width="150" ToolTip="例如 2026-08-12 08:00:00" Text="{Binding AlarmHistory.TriggeredFrom}" />
+                            <TextBox
+                                Width="150"
+                                Text="{Binding AlarmHistory.TriggeredFrom}"
+                                ToolTip="例如 2026-08-12 08:00:00" />
                             <TextBlock Margin="16,8,8,0" Text="结束时间" />
-                            <TextBox Width="150" ToolTip="例如 2026-08-12 18:00:00" Text="{Binding AlarmHistory.TriggeredTo}" />
-                            <Button Margin="16,0,0,0" Style="{StaticResource PrimaryButton}" Command="{Binding AlarmHistory.SearchCommand}" Content="查询" />
+                            <TextBox
+                                Width="150"
+                                Text="{Binding AlarmHistory.TriggeredTo}"
+                                ToolTip="例如 2026-08-12 18:00:00" />
+                            <Button
+                                Margin="16,0,0,0"
+                                Command="{Binding AlarmHistory.SearchCommand}"
+                                Content="查询"
+                                Style="{StaticResource PrimaryButton}" />
                         </StackPanel>
-                        <DataGrid Grid.Row="1" Margin="0,12" Style="{StaticResource DarkDataGrid}" ItemsSource="{Binding AlarmHistory.Alarms}" SelectedItem="{Binding AlarmHistory.SelectedAlarm}">
+                        <DataGrid
+                            Grid.Row="1"
+                            Margin="0,12"
+                            ItemsSource="{Binding AlarmHistory.Alarms}"
+                            SelectedItem="{Binding AlarmHistory.SelectedAlarm}"
+                            Style="{StaticResource DarkDataGrid}">
+                            <DataGrid.Resources>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="HorizontalAlignment" Value="Center" />
+                                    <Setter Property="VerticalAlignment" Value="Center" />
+                                    <Setter Property="TextAlignment" Value="Center" />
+                                </Style>
+                            </DataGrid.Resources>
                             <DataGrid.Columns>
-                                <DataGridTextColumn Width="170" Header="报警时间" Binding="{Binding TriggeredAt, StringFormat={}{0:yyyy-MM-dd HH:mm:ss}}" />
-                                <DataGridTextColumn Width="*" Header="视频源" Binding="{Binding VideoSourceId}" />
-                                <DataGridTextColumn Width="140" Header="自动检测类型" Binding="{Binding ViolationType}" />
-                                <DataGridTextColumn Width="100" Header="置信度" Binding="{Binding Confidence, StringFormat={}{0:P1}}" />
-                                <DataGridTextColumn Width="110" Header="人工处置" Binding="{Binding DispositionText}" />
-                                <DataGridTextColumn Width="140" Header="证据" Binding="{Binding EvidenceText}" />
+                                <DataGridTextColumn
+                                    Width="Auto"
+                                    Binding="{Binding TriggeredAt, StringFormat={}{0:yyyy-MM-dd HH:mm:ss}}"
+                                    ElementStyle="{StaticResource CenteredDataGridText}"
+                                    Header="报警时间" />
+                                <DataGridTextColumn
+                                    Width="Auto"
+                                    Binding="{Binding VideoSourceId}"
+                                    ElementStyle="{StaticResource CenteredDataGridText}"
+                                    Header="视频源" />
+                                <DataGridTextColumn
+                                    Width="Auto"
+                                    Binding="{Binding ViolationType}"
+                                    ElementStyle="{StaticResource CenteredDataGridText}"
+                                    Header="自动检测类型" />
+                                <DataGridTextColumn
+                                    Width="Auto"
+                                    Binding="{Binding Confidence, StringFormat={}{0:P1}}"
+                                    ElementStyle="{StaticResource CenteredDataGridText}"
+                                    Header="置信度" />
+                                <DataGridTextColumn
+                                    Width="Auto"
+                                    Binding="{Binding DispositionText}"
+                                    ElementStyle="{StaticResource CenteredDataGridText}"
+                                    Header="人工处置" />
+                                <DataGridTextColumn
+                                    Width="Auto"
+                                    Binding="{Binding EvidenceText}"
+                                    ElementStyle="{StaticResource CenteredDataGridText}"
+                                    Header="证据" />
                             </DataGrid.Columns>
                         </DataGrid>
                         <Grid Grid.Row="2">
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
                             <StackPanel Orientation="Horizontal">
                                 <TextBox Width="160" Text="{Binding AlarmHistory.DisposedBy, UpdateSourceTrigger=PropertyChanged}" />
-                                <Button Margin="8,0" Command="{Binding AlarmHistory.MarkConfirmedCommand}" Content="人工确认" />
+                                <Button
+                                    Margin="8,0"
+                                    Command="{Binding AlarmHistory.MarkConfirmedCommand}"
+                                    Content="人工确认" />
                                 <Button Command="{Binding AlarmHistory.MarkFalsePositiveCommand}" Content="标记误报" />
                                 <Button
                                     Margin="8,0,0,0"
                                     Command="{Binding AlarmHistory.PreviewSnapshotCommand}"
                                     Content="预览截图" />
-                                <Button Margin="8,0,0,0" Command="{Binding AlarmHistory.LocateSnapshotCommand}" Content="定位截图" />
+                                <Button
+                                    Margin="8,0,0,0"
+                                    Command="{Binding AlarmHistory.LocateSnapshotCommand}"
+                                    Content="定位截图" />
                             </StackPanel>
-                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Orientation="Horizontal">
+                            <StackPanel
+                                Grid.Column="1"
+                                VerticalAlignment="Center"
+                                Orientation="Horizontal">
                                 <TextBlock Margin="0,8,8,0" Text="每页" />
                                 <ComboBox
                                     Width="80"
@@ -225,11 +462,23 @@
                     <StackPanel>
                         <Border Margin="0,0,0,12" Style="{StaticResource Panel}">
                             <StackPanel>
-                                <TextBlock FontSize="17" FontWeight="SemiBold" Text="视频源" />
+                                <TextBlock
+                                    FontSize="17"
+                                    FontWeight="SemiBold"
+                                    Text="视频源" />
                                 <UniformGrid Margin="0,12,0,0" Columns="4">
-                                    <StackPanel Margin="0,0,12,0"><TextBlock Text="来源名称" /><TextBox Text="{Binding Settings.SourceName}" /></StackPanel>
-                                    <StackPanel Margin="0,0,12,0"><TextBlock Text="类型" /><ComboBox ItemsSource="{Binding Settings.SourceTypes}" SelectedItem="{Binding Settings.SourceType}" /></StackPanel>
-                                    <StackPanel><TextBlock Text="RTSP 地址 / 文件路径" /><TextBox Text="{Binding Settings.SourceAddress}" /></StackPanel>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="来源名称" />
+                                        <TextBox Text="{Binding Settings.SourceName}" />
+                                    </StackPanel>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="类型" />
+                                        <ComboBox ItemsSource="{Binding Settings.SourceTypes}" SelectedItem="{Binding Settings.SourceType}" />
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Text="RTSP 地址 / 文件路径" />
+                                        <TextBox Text="{Binding Settings.SourceAddress}" />
+                                    </StackPanel>
                                     <StackPanel Margin="12,0,0,0">
                                         <TextBlock Text="USB摄像头" />
                                         <Grid>
@@ -265,49 +514,167 @@
                         </Border>
                         <Border Margin="0,0,0,12" Style="{StaticResource Panel}">
                             <StackPanel>
-                                <TextBlock FontSize="17" FontWeight="SemiBold" Text="策略与推理" />
+                                <TextBlock
+                                    FontSize="17"
+                                    FontWeight="SemiBold"
+                                    Text="策略与推理" />
                                 <UniformGrid Margin="0,12,0,0" Columns="4">
-                                    <StackPanel Margin="0,0,12,0"><TextBlock Text="执行设备" /><ComboBox ItemsSource="{Binding Settings.InferenceDevices}" SelectedItem="{Binding Settings.InferenceDevice}" /></StackPanel>
-                                    <CheckBox Margin="0,28,12,0" IsChecked="{Binding Settings.AllowCpuFallback}" Content="CUDA 失败允许 CPU fallback" />
-                                    <StackPanel Margin="0,0,12,0"><TextBlock Text="手机策略" /><ComboBox ItemsSource="{Binding Settings.PhoneStrategyTypes}" SelectedItem="{Binding Settings.PhoneStrategyType}" /></StackPanel>
-                                    <StackPanel><TextBlock Text="手机持续时间（秒）" /><TextBox Text="{Binding Settings.PhoneTriggerSeconds}" /></StackPanel>
-                                    <StackPanel Margin="0,12,12,0"><TextBlock Text="检测置信度阈值" /><TextBox Text="{Binding Settings.ConfidenceThreshold}" /></StackPanel>
-                                    <StackPanel Margin="0,12,12,0"><TextBlock Text="安全帽策略" /><ComboBox ItemsSource="{Binding Settings.HelmetStrategyTypes}" SelectedItem="{Binding Settings.HelmetStrategyType}" /></StackPanel>
-                                    <StackPanel Margin="0,12,12,0"><TextBlock Text="安全帽持续时间（秒）" /><TextBox Text="{Binding Settings.HelmetTriggerSeconds}" /></StackPanel>
-                                    <StackPanel Margin="0,12,12,0"><TextBlock Text="漏检容忍（秒）" /><TextBox Text="{Binding Settings.MissToleranceSeconds}" /></StackPanel>
-                                    <StackPanel Margin="0,12,0,0"><TextBlock Text="冷却时间（秒）" /><TextBox Text="{Binding Settings.CooldownSeconds}" /></StackPanel>
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="执行设备" />
+                                        <ComboBox ItemsSource="{Binding Settings.InferenceDevices}" SelectedItem="{Binding Settings.InferenceDevice}" />
+                                    </StackPanel>
+                                    <CheckBox
+                                        Margin="0,28,12,0"
+                                        Content="CUDA 失败允许 CPU fallback"
+                                        IsChecked="{Binding Settings.AllowCpuFallback}" />
+                                    <StackPanel Margin="0,0,12,0">
+                                        <TextBlock Text="手机策略" />
+                                        <ComboBox ItemsSource="{Binding Settings.PhoneStrategyTypes}" SelectedItem="{Binding Settings.PhoneStrategyType}" />
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Text="手机持续时间（秒）" />
+                                        <TextBox Text="{Binding Settings.PhoneTriggerSeconds}" />
+                                    </StackPanel>
+                                    <StackPanel Margin="0,12,12,0">
+                                        <TextBlock Text="检测置信度阈值" />
+                                        <TextBox Text="{Binding Settings.ConfidenceThreshold}" />
+                                    </StackPanel>
+                                    <StackPanel Margin="0,12,12,0">
+                                        <TextBlock Text="安全帽策略" />
+                                        <ComboBox ItemsSource="{Binding Settings.HelmetStrategyTypes}" SelectedItem="{Binding Settings.HelmetStrategyType}" />
+                                    </StackPanel>
+                                    <StackPanel Margin="0,12,12,0">
+                                        <TextBlock Text="安全帽持续时间（秒）" />
+                                        <TextBox Text="{Binding Settings.HelmetTriggerSeconds}" />
+                                    </StackPanel>
+                                    <StackPanel Margin="0,12,12,0">
+                                        <TextBlock Text="漏检容忍（秒）" />
+                                        <TextBox Text="{Binding Settings.MissToleranceSeconds}" />
+                                    </StackPanel>
+                                    <StackPanel Margin="0,12,0,0">
+                                        <TextBlock Text="冷却时间（秒）" />
+                                        <TextBox Text="{Binding Settings.CooldownSeconds}" />
+                                    </StackPanel>
                                 </UniformGrid>
                             </StackPanel>
                         </Border>
                         <Grid>
-                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="12" /><ColumnDefinition Width="*" /></Grid.ColumnDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="12" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
                             <Border Style="{StaticResource Panel}">
                                 <StackPanel>
-                                    <TextBlock FontSize="17" FontWeight="SemiBold" Text="区域与存储" />
-                                    <TextBlock Margin="0,10,0,4" Foreground="{StaticResource TextSecondary}" Text="区域坐标使用 0–1 归一化值，分辨率变化后仍可复用。" />
-                                    <UniformGrid Columns="2"><StackPanel Margin="0,0,8,0"><TextBlock Text="X（0–1）" /><TextBox Text="{Binding Settings.ZoneEditor.InputX}" /></StackPanel><StackPanel><TextBlock Text="Y（0–1）" /><TextBox Text="{Binding Settings.ZoneEditor.InputY}" /></StackPanel></UniformGrid>
-                                    <StackPanel Margin="0,8" Orientation="Horizontal"><Button Command="{Binding Settings.ZoneEditor.AddInputPointCommand}" Content="添加区域点" /><Button Margin="8,0" Command="{Binding Settings.ZoneEditor.ClearCommand}" Content="清空" /></StackPanel>
-                                    <TextBlock Margin="0,0,0,8" Foreground="{StaticResource TextSecondary}" Text="{Binding Settings.ZoneEditor.Points.Count, StringFormat=当前区域点数：{0}}" />
-                                    <CheckBox Margin="0,4" IsChecked="{Binding Settings.SoundEnabled}" Content="启用报警声音" />
-                                    <UniformGrid Columns="2"><StackPanel Margin="0,0,8,0"><TextBlock Text="保留天数" /><TextBox Text="{Binding Settings.RetentionDays}" /></StackPanel><StackPanel><TextBlock Text="磁盘预警 MB" /><TextBox Text="{Binding Settings.DiskWarningMegabytes}" /></StackPanel></UniformGrid>
+                                    <TextBlock
+                                        FontSize="17"
+                                        FontWeight="SemiBold"
+                                        Text="区域与存储" />
+                                    <TextBlock
+                                        Margin="0,10,0,4"
+                                        Foreground="{StaticResource TextSecondary}"
+                                        Text="区域坐标使用 0–1 归一化值，分辨率变化后仍可复用。" />
+                                    <UniformGrid Columns="2">
+                                        <StackPanel Margin="0,0,8,0">
+                                            <TextBlock Text="X（0–1）" />
+                                            <TextBox Text="{Binding Settings.ZoneEditor.InputX}" />
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Text="Y（0–1）" />
+                                            <TextBox Text="{Binding Settings.ZoneEditor.InputY}" />
+                                        </StackPanel>
+                                    </UniformGrid>
+                                    <StackPanel Margin="0,8" Orientation="Horizontal">
+                                        <Button Command="{Binding Settings.ZoneEditor.AddInputPointCommand}" Content="添加区域点" />
+                                        <Button
+                                            Margin="8,0"
+                                            Command="{Binding Settings.ZoneEditor.ClearCommand}"
+                                            Content="清空" />
+                                    </StackPanel>
+                                    <TextBlock
+                                        Margin="0,0,0,8"
+                                        Foreground="{StaticResource TextSecondary}"
+                                        Text="{Binding Settings.ZoneEditor.Points.Count, StringFormat=当前区域点数：{0}}" />
+                                    <CheckBox
+                                        Margin="0,4"
+                                        Content="启用报警声音"
+                                        IsChecked="{Binding Settings.SoundEnabled}" />
+                                    <UniformGrid Columns="2">
+                                        <StackPanel Margin="0,0,8,0">
+                                            <TextBlock Text="保留天数" />
+                                            <TextBox Text="{Binding Settings.RetentionDays}" />
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Text="磁盘预警 MB" />
+                                            <TextBox Text="{Binding Settings.DiskWarningMegabytes}" />
+                                        </StackPanel>
+                                    </UniformGrid>
                                 </StackPanel>
                             </Border>
-                            <Border Grid.Column="2" Style="{StaticResource Panel}">
+                            <!--<Border Grid.Column="2" Style="{StaticResource Panel}">
                                 <StackPanel>
-                                    <TextBlock FontSize="17" FontWeight="SemiBold" Text="固定模型状态（只读）" />
-                                    <TextBlock Margin="0,8" Foreground="{StaticResource TextSecondary}" Text="部署人员停止程序后手工替换 Models/PersonPhone 与 Models/SafetyHelmet；首版不导入、不下载、不热切换。" TextWrapping="Wrap" />
+                                    <TextBlock
+                                        FontSize="17"
+                                        FontWeight="SemiBold"
+                                        Text="固定模型状态（只读）" />
+                                    <TextBlock
+                                        Margin="0,8"
+                                        Foreground="{StaticResource TextSecondary}"
+                                        Text="部署人员停止程序后手工替换 Models/PersonPhone 与 Models/SafetyHelmet；首版不导入、不下载、不热切换。"
+                                        TextWrapping="Wrap" />
                                     <ItemsControl ItemsSource="{Binding Settings.Models}">
-                                        <ItemsControl.ItemTemplate><DataTemplate><Border Margin="0,4" Padding="10" Background="{StaticResource ElevatedBackground}" CornerRadius="5"><StackPanel><TextBlock FontWeight="SemiBold" Text="{Binding Purpose}" /><TextBlock Foreground="{StaticResource TextSecondary}" Text="{Binding Path}" TextWrapping="Wrap" /><TextBlock Text="{Binding StatusText}" /><TextBlock Foreground="{StaticResource TextSecondary}" Text="{Binding Version, StringFormat=版本：{0}}" /><TextBlock Foreground="{StaticResource TextSecondary}" Text="{Binding Sha256, StringFormat=SHA-256：{0}}" TextWrapping="Wrap" /><TextBlock Foreground="{StaticResource TextSecondary}" Text="{Binding Detail}" TextWrapping="Wrap" /></StackPanel></Border></DataTemplate></ItemsControl.ItemTemplate>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border
+                                                    Margin="0,4"
+                                                    Padding="10"
+                                                    Background="{StaticResource ElevatedBackground}"
+                                                    CornerRadius="5">
+                                                    <StackPanel>
+                                                        <TextBlock FontWeight="SemiBold" Text="{Binding Purpose}" />
+                                                        <TextBlock
+                                                            Foreground="{StaticResource TextSecondary}"
+                                                            Text="{Binding Path}"
+                                                            TextWrapping="Wrap" />
+                                                        <TextBlock Text="{Binding StatusText}" />
+                                                        <TextBlock Foreground="{StaticResource TextSecondary}" Text="{Binding Version, StringFormat=版本：{0}}" />
+                                                        <TextBlock
+                                                            Foreground="{StaticResource TextSecondary}"
+                                                            Text="{Binding Sha256, StringFormat=SHA-256：{0}}"
+                                                            TextWrapping="Wrap" />
+                                                        <TextBlock
+                                                            Foreground="{StaticResource TextSecondary}"
+                                                            Text="{Binding Detail}"
+                                                            TextWrapping="Wrap" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
                                     </ItemsControl>
                                 </StackPanel>
-                            </Border>
+                            </Border>-->
                         </Grid>
-                        <StackPanel Margin="0,12,0,0" HorizontalAlignment="Right" Orientation="Horizontal"><TextBlock Margin="0,8,12,0" Foreground="{StaticResource TextSecondary}" Text="{Binding Settings.SaveStatus}" /><Button Style="{StaticResource PrimaryButton}" Command="{Binding Settings.SaveCommand}" Content="保存设置" /></StackPanel>
+                        <StackPanel
+                            Margin="0,12,0,0"
+                            HorizontalAlignment="Right"
+                            Orientation="Horizontal">
+                            <TextBlock
+                                Margin="0,8,12,0"
+                                Foreground="{StaticResource TextSecondary}"
+                                Text="{Binding Settings.SaveStatus}" />
+                            <Button
+                                Command="{Binding Settings.SaveCommand}"
+                                Content="保存设置"
+                                Style="{StaticResource PrimaryButton}" />
+                        </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
         </TabControl>
 
-        <TextBlock Grid.Row="2" Foreground="{StaticResource TextSecondary}" Text="本机离线处理 · 自动检测结论与人工处置分离 · 容量 1 最新帧推理" />
+        <TextBlock
+            Grid.Row="2"
+            Foreground="{StaticResource TextSecondary}"
+            Text="本机离线处理 · 自动检测结论与人工处置分离 · 容量 1 最新帧推理" />
     </Grid>
 </Window>

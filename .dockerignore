@@ -1,0 +1,16 @@
+.git
+.vs
+.worktrees
+.superpowers
+**/bin
+**/obj
+**/node_modules
+**/dist
+Data
+Logs
+data
+models/**/*.onnx
+Models/**/*.onnx
+*.user
+*.suo
+.env

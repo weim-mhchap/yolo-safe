@@ -15,12 +15,16 @@ public sealed class SchemaMigratorTests
         await using var connection = await fixture.Database.OpenAsync();
 
         await using var tables = connection.CreateCommand();
-        tables.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('SchemaVersions', 'VideoSources', 'DetectionZones', 'StrategyProfiles', 'ModelPackages', 'AlarmEvents', 'ConfigurationChanges');";
-        Assert.Equal(7L, (long)(await tables.ExecuteScalarAsync())!);
+        tables.CommandText = "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name IN ('SchemaVersions', 'VideoSources', 'DetectionZones', 'StrategyProfiles', 'ModelPackages', 'AlarmEvents', 'ConfigurationChanges', 'Users', 'Roles');";
+        Assert.Equal(9L, (long)(await tables.ExecuteScalarAsync())!);
 
         await using var version = connection.CreateCommand();
-        version.CommandText = "SELECT COUNT(*) FROM SchemaVersions WHERE Version = 1;";
-        Assert.Equal(1L, (long)(await version.ExecuteScalarAsync())!);
+        version.CommandText = "SELECT COUNT(*) FROM SchemaVersions WHERE Version IN (1, 2, 3, 4, 5);";
+        Assert.Equal(5L, (long)(await version.ExecuteScalarAsync())!);
+
+        await using var appearanceColumns = connection.CreateCommand();
+        appearanceColumns.CommandText = "SELECT COUNT(*) FROM pragma_table_info('DetectionZones') WHERE name IN ('StrokeColor', 'StrokeStyle');";
+        Assert.Equal(2L, (long)(await appearanceColumns.ExecuteScalarAsync())!);
 
         await using var journal = connection.CreateCommand();
         journal.CommandText = "PRAGMA journal_mode;";

@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <UseAppHost>false</UseAppHost>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\YoloSafe.Core\YoloSafe.Core.csproj" />
+    <ProjectReference Include="..\YoloSafe.Infrastructure\YoloSafe.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

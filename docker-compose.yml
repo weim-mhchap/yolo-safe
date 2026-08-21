@@ -1,0 +1,31 @@
+services:
+  yolo-safe:
+    container_name: yolo-safe
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "5080:5080"
+    environment:
+      Server__DatabasePath: C:\app\Data\yolo-safe-server.db
+      Server__LogDirectory: C:\app\Data\Logs
+      Server__ModelRoot: C:\app\Models
+      Server__SeedDemoCameras: "false"
+      Server__JwtSigningKey: ${YOLOSAFE_JWT_SIGNING_KEY:?请在 .env 中配置 YOLOSAFE_JWT_SIGNING_KEY}
+      Server__BootstrapAdminUsername: ${YOLOSAFE_ADMIN_USERNAME:-admin}
+      Server__BootstrapAdminPassword: ${YOLOSAFE_ADMIN_PASSWORD:?请在 .env 中配置 YOLOSAFE_ADMIN_PASSWORD}
+    volumes:
+      - type: bind
+        source: ./data
+        target: C:\app\Data
+      - type: bind
+        source: ./models
+        target: C:\app\Models
+        read_only: true
+    healthcheck:
+      test: ["CMD", "powershell", "-NoProfile", "-Command", "try { if ((Invoke-WebRequest -UseBasicParsing http://localhost:5080/health).StatusCode -eq 200) { exit 0 } } catch {}; exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s

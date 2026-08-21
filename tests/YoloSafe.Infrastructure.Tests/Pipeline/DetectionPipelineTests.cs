@@ -286,6 +286,32 @@ public sealed class DetectionPipelineTests
     }
 
     [Fact]
+    public async Task OverlappingSameLabelFromTwoModels_PublishesOnlyHigherConfidenceBox()
+    {
+        var source = new FakeVideoSource();
+        var primaryPerson = new Detection("person", .81f, new NormalizedRect(.1f, .1f, .7f, .8f));
+        var secondaryPerson = new Detection("person", .94f, new NormalizedRect(.11f, .11f, .68f, .78f));
+        await using var pipeline = CreatePipeline(
+            source,
+            new FakeModel("PersonPhone", [], primaryPerson),
+            new FakeModel("SafetyHelmet", [], secondaryPerson),
+            new FakeAlarmRepository(),
+            new FakeSnapshotStore(),
+            new FakeAlarmSink());
+        var overlays = new List<PipelineOverlay>();
+        pipeline.OverlayAvailable += overlays.Add;
+
+        await pipeline.StartAsync();
+        await source.WriteAsync(Frame(1, T0));
+        source.Complete();
+        await pipeline.Completion.WaitAsync(TimeSpan.FromSeconds(2));
+
+        var detection = Assert.Single(Assert.Single(overlays).Detections);
+        Assert.Equal(.94f, detection.Confidence);
+        Assert.Equal(secondaryPerson.Bounds, detection.Bounds);
+    }
+
+    [Fact]
     public async Task SnapshotFailure_PersistsPartialEvidenceAndRaisesStorageHealth()
     {
         var source = new FakeVideoSource();
@@ -471,6 +497,9 @@ public sealed class DetectionPipelineTests
 
     private sealed class FakeAlarmRepository : IAlarmRepository
     {
+        public Task<AlarmEvent?> GetAsync(Guid eventId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Inserted.FirstOrDefault(alarm => alarm.EventId == eventId));
+
         public List<AlarmEvent> Inserted { get; } = [];
 
         public List<(Guid EventId, DateTimeOffset EndedAt, float MaximumConfidence)> Ended { get; } = [];
@@ -551,6 +580,9 @@ public sealed class DetectionPipelineTests
 
     private sealed class BlockingInsertRepository(IAlarmRepository inner, BlockingBoundary boundary) : IAlarmRepository
     {
+        public Task<AlarmEvent?> GetAsync(Guid eventId, CancellationToken cancellationToken = default) =>
+            inner.GetAsync(eventId, cancellationToken);
+
         public async Task InsertAsync(AlarmEvent alarmEvent, CancellationToken cancellationToken = default)
         {
             await boundary.WaitAsync(cancellationToken);

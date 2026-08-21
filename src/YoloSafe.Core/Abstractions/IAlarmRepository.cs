@@ -4,6 +4,8 @@ namespace YoloSafe.Core.Abstractions;
 
 public interface IAlarmRepository
 {
+    Task<AlarmEvent?> GetAsync(Guid eventId, CancellationToken cancellationToken = default);
+
     Task InsertAsync(AlarmEvent alarmEvent, CancellationToken cancellationToken = default);
 
     Task UpdateEndAsync(Guid eventId, DateTimeOffset endedAt, float maximumConfidence, CancellationToken cancellationToken = default);

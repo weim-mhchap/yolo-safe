@@ -15,12 +15,18 @@ namespace YoloSafe.Infrastructure.Pipeline;
 
 public sealed record PipelineModelSnapshot(string Purpose, string Name, string Version, string Sha256);
 
+public sealed record PipelineDetectionZone(
+    string Name,
+    NormalizedPolygon Polygon,
+    IReadOnlySet<string> ViolationTypes);
+
 public sealed record DetectionPipelineOptions(
     string VideoSourceId,
     NormalizedPolygon DetectionZone,
     IReadOnlyList<StrategyProfile> StrategyProfiles,
     IReadOnlyList<PipelineModelSnapshot> ModelSnapshots,
-    TimeSpan OverlayFreshness)
+    TimeSpan OverlayFreshness,
+    IReadOnlyList<PipelineDetectionZone>? DetectionZones = null)
 {
     public DetectionPipelineOptions Validate()
     {
@@ -29,6 +35,7 @@ public sealed record DetectionPipelineOptions(
         ArgumentNullException.ThrowIfNull(StrategyProfiles);
         ArgumentNullException.ThrowIfNull(ModelSnapshots);
         if (OverlayFreshness < TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(OverlayFreshness));
+        if (DetectionZones?.Any(zone => zone is null) == true) throw new ArgumentException("Detection zones cannot contain null values.", nameof(DetectionZones));
         return this;
     }
 }
@@ -269,7 +276,7 @@ public sealed class DetectionPipeline : IAsyncDisposable
             var rgb = frame.ToRgbImageFrame();
             var phoneDetections = await _phoneModel.DetectAsync(rgb, cancellationToken).ConfigureAwait(false);
             var helmetDetections = await _helmetModel.DetectAsync(rgb, cancellationToken).ConfigureAwait(false);
-            var detections = phoneDetections.Concat(helmetDetections).ToArray();
+            var detections = MergeCrossModelDetections(phoneDetections, helmetDetections);
             var people = phoneDetections
                 .Where(detection => string.Equals(detection.Label, "person", StringComparison.OrdinalIgnoreCase))
                 .ToArray();
@@ -344,6 +351,29 @@ public sealed class DetectionPipeline : IAsyncDisposable
         }
     }
 
+    private static Detection[] MergeCrossModelDetections(
+        IReadOnlyList<Detection> primaryDetections,
+        IReadOnlyList<Detection> secondaryDetections)
+    {
+        const float duplicateIouThreshold = .5f;
+        var merged = primaryDetections.ToList();
+        foreach (var candidate in secondaryDetections)
+        {
+            var duplicateIndex = merged.FindIndex(existing =>
+                string.Equals(existing.Label, candidate.Label, StringComparison.OrdinalIgnoreCase) &&
+                existing.Bounds.IntersectionOverUnion(candidate.Bounds) >= duplicateIouThreshold);
+            if (duplicateIndex < 0)
+            {
+                merged.Add(candidate);
+            }
+            else if (candidate.Confidence > merged[duplicateIndex].Confidence)
+            {
+                merged[duplicateIndex] = candidate;
+            }
+        }
+        return merged.ToArray();
+    }
+
     private BehaviorEvidence Evaluate(
         TrackedPerson person,
         IReadOnlyList<TrackedPerson> trackedPeople,
@@ -357,13 +387,24 @@ public sealed class DetectionPipeline : IAsyncDisposable
             return new BehaviorEvidence(EvidenceState.Unknown, 0, profile.StrategyType, "Configured strategy is unavailable.");
         }
 
-        return strategy.Evaluate(new BehaviorContext(
-            person,
-            detections,
-            _options.DetectionZone,
-            profile,
-            observedAt,
-            trackedPeople));
+        var configuredZones = _options.DetectionZones;
+        if (configuredZones is null)
+        {
+            return strategy.Evaluate(new BehaviorContext(
+                person, detections, _options.DetectionZone, profile, observedAt, trackedPeople));
+        }
+
+        var applicableZones = configuredZones
+            .Where(zone => zone.ViolationTypes.Contains(profile.ViolationType) && zone.Polygon.Contains(person.Person.Bounds.Center))
+            .ToArray();
+        if (applicableZones.Length == 0)
+            return new BehaviorEvidence(EvidenceState.Clear, 1, profile.StrategyType, "Tracked person is outside configured detection zones.");
+
+        var results = applicableZones.Select(zone => strategy.Evaluate(new BehaviorContext(
+            person, detections, zone.Polygon, profile, observedAt, trackedPeople))).ToArray();
+        return results.Where(result => result.State == EvidenceState.Candidate).OrderByDescending(result => result.Confidence).FirstOrDefault()
+            ?? results.FirstOrDefault(result => result.State == EvidenceState.Unknown)
+            ?? results[0];
     }
 
     private async Task ApplyTransitionAsync(

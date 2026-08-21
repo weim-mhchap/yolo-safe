@@ -20,3 +20,13 @@ models/**/*.onnx
 .vs/
 *.user
 *.suo
+
+# React build output and local frontend configuration
+**/node_modules/
+**/dist/
+**/.pnpm-store/
+*.tsbuildinfo
+src/YoloSafe.Web/.env.local
+
+# Local deployment secrets
+.env

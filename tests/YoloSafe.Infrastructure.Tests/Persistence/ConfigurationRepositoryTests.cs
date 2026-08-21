@@ -28,11 +28,14 @@ public sealed class ConfigurationRepositoryTests
         await using var fixture = await PersistenceTestDatabase.CreateAsync();
         var repository = new ConfigurationRepository(fixture.Database);
         await repository.SaveVideoSourceAsync(new VideoSourceConfiguration("source-1", "Camera", "Rtsp", "rtsp://camera/live", null, true, "{\"retry\":3}", DateTimeOffset.UnixEpoch));
-        await repository.SaveZoneAsync(new DetectionZoneConfiguration(Guid.NewGuid(), "source-1", "Line A", "[[0.1,0.2],[0.9,0.2],[0.5,0.8]]", true, DateTimeOffset.UnixEpoch));
+        await repository.SaveZoneAsync(new DetectionZoneConfiguration(Guid.NewGuid(), "source-1", "Line A", "[[0.1,0.2],[0.9,0.2],[0.5,0.8]]", true, DateTimeOffset.UnixEpoch, "[\"Phone\"]", "#FF9C45", "DashDot"));
         await repository.RecordAuditAsync("video-source.password", "plain-old", "plain-new", "operator-7", DateTimeOffset.UnixEpoch, sensitive: true);
 
         var zone = Assert.Single(await repository.GetZonesAsync("source-1"));
         Assert.Equal("[[0.1,0.2],[0.9,0.2],[0.5,0.8]]", zone.NormalizedPolygonJson);
+        Assert.Equal("[\"Phone\"]", zone.StrategyTypesJson);
+        Assert.Equal("#FF9C45", zone.StrokeColor);
+        Assert.Equal("DashDot", zone.StrokeStyle);
         var audit = Assert.Single(await repository.GetAuditAsync());
         Assert.Equal("***CHANGED***", audit.OldValue);
         Assert.Equal("***CHANGED***", audit.NewValue);

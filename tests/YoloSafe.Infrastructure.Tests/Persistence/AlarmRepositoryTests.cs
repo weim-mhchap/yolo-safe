@@ -7,6 +7,22 @@ namespace YoloSafe.Infrastructure.Tests.Persistence;
 public sealed class AlarmRepositoryTests
 {
     [Fact]
+    public async Task GetAsync_ReturnsExactEvent_AndNullForUnknownId()
+    {
+        await using var fixture = await PersistenceTestDatabase.CreateAsync();
+        var repository = new AlarmRepository(fixture.Database);
+        await SeedSourceAsync(fixture);
+        var eventId = Guid.NewGuid();
+        await repository.InsertAsync(Event("Helmet", AlarmDisposition.Unhandled, DateTimeOffset.UnixEpoch) with { EventId = eventId });
+
+        var alarm = await repository.GetAsync(eventId);
+
+        Assert.NotNull(alarm);
+        Assert.Equal(eventId, alarm.EventId);
+        Assert.Null(await repository.GetAsync(Guid.NewGuid()));
+    }
+
+    [Fact]
     public async Task SearchAndCount_UseIdenticalFilters_AndRespectPageBoundaries()
     {
         await using var fixture = await PersistenceTestDatabase.CreateAsync();

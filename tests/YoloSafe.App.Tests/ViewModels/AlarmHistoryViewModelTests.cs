@@ -87,6 +87,9 @@ public sealed class AlarmHistoryViewModelTests
 
     private sealed class RecordingAlarmRepository(IReadOnlyList<AlarmEvent> alarms) : IAlarmRepository
     {
+        public Task<AlarmEvent?> GetAsync(Guid eventId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(alarms.FirstOrDefault(alarm => alarm.EventId == eventId));
+
         private readonly List<AlarmEvent> _alarms = alarms.ToList();
         public List<AlarmFilter> Filters { get; } = [];
         public (AlarmDisposition, string)? LastDisposition { get; private set; }

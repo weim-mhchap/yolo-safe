@@ -68,15 +68,18 @@ ON CONFLICT(VideoSourceId) DO UPDATE SET Name = excluded.Name, SourceType = excl
         await using var transaction = (SqliteTransaction)await connection.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = @"INSERT INTO DetectionZones (ZoneId, VideoSourceId, Name, NormalizedPolygonJson, Enabled, UpdatedAt)
-VALUES ($id, $source, $name, $json, $enabled, $updated)
-ON CONFLICT(ZoneId) DO UPDATE SET VideoSourceId = excluded.VideoSourceId, Name = excluded.Name, NormalizedPolygonJson = excluded.NormalizedPolygonJson, Enabled = excluded.Enabled, UpdatedAt = excluded.UpdatedAt;";
+        command.CommandText = @"INSERT INTO DetectionZones (ZoneId, VideoSourceId, Name, NormalizedPolygonJson, Enabled, UpdatedAt, StrategyTypesJson, StrokeColor, StrokeStyle)
+VALUES ($id, $source, $name, $json, $enabled, $updated, $strategies, $strokeColor, $strokeStyle)
+ON CONFLICT(ZoneId) DO UPDATE SET VideoSourceId = excluded.VideoSourceId, Name = excluded.Name, NormalizedPolygonJson = excluded.NormalizedPolygonJson, Enabled = excluded.Enabled, UpdatedAt = excluded.UpdatedAt, StrategyTypesJson = excluded.StrategyTypesJson, StrokeColor = excluded.StrokeColor, StrokeStyle = excluded.StrokeStyle;";
         command.Parameters.AddWithValue("$id", zone.ZoneId.ToString("D"));
         command.Parameters.AddWithValue("$source", zone.VideoSourceId);
         command.Parameters.AddWithValue("$name", zone.Name);
         command.Parameters.AddWithValue("$json", zone.NormalizedPolygonJson);
         command.Parameters.AddWithValue("$enabled", zone.Enabled ? 1 : 0);
         command.Parameters.AddWithValue("$updated", StoreTime(zone.UpdatedAt));
+        command.Parameters.AddWithValue("$strategies", zone.StrategyTypesJson);
+        command.Parameters.AddWithValue("$strokeColor", zone.StrokeColor);
+        command.Parameters.AddWithValue("$strokeStyle", zone.StrokeStyle);
         await command.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
         await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
     }
@@ -86,12 +89,12 @@ ON CONFLICT(ZoneId) DO UPDATE SET VideoSourceId = excluded.VideoSourceId, Name =
         Require(videoSourceId, nameof(videoSourceId));
         await using var connection = await _database.OpenAsync(cancellationToken).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT ZoneId, VideoSourceId, Name, NormalizedPolygonJson, Enabled, UpdatedAt FROM DetectionZones WHERE VideoSourceId = $source ORDER BY Name, ZoneId;";
+        command.CommandText = "SELECT ZoneId, VideoSourceId, Name, NormalizedPolygonJson, Enabled, UpdatedAt, StrategyTypesJson, StrokeColor, StrokeStyle FROM DetectionZones WHERE VideoSourceId = $source ORDER BY Name, ZoneId;";
         command.Parameters.AddWithValue("$source", videoSourceId);
         var zones = new List<DetectionZoneConfiguration>();
         await using var reader = await command.ExecuteReaderAsync(cancellationToken).ConfigureAwait(false);
         while (await reader.ReadAsync(cancellationToken).ConfigureAwait(false))
-            zones.Add(new(Guid.Parse(reader.GetString(0)), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetInt64(4) != 0, ReadTime(reader.GetString(5))));
+            zones.Add(new(Guid.Parse(reader.GetString(0)), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetInt64(4) != 0, ReadTime(reader.GetString(5)), reader.GetString(6), reader.GetString(7), reader.GetString(8)));
         return zones.AsReadOnly();
     }
 
